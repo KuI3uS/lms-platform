@@ -18,12 +18,14 @@ import { getBlockLabel } from "./blockTypes";
 import { DEFAULT_EXERCISE_XP, getBlockBaseXp } from "../../utils/lessonBlockRewards";
 import { cleanChatGptText } from "../../utils/chatGptReferences";
 import { getImportRepairPrompt } from "../../utils/lessonImportPrompt";
+import TextImportField from "../TextImportField.jsx";
 
 export default function ChatGptLessonImport({ lessonId, lessonBlocks, maxBlocks, variant = "PROGRAMMING", contentLanguage = "pl" }) {
     const { t } = useLocale();
     const { showToast } = useFeedback();
     const [open, setOpen] = useState(false);
     const [source, setSource] = useState("");
+    const [fileReading, setFileReading] = useState(false);
     const [publishLesson, setPublishLesson] = useState(true);
     const result = useMemo(
         () => parseChatGptLesson(source, maxBlocks, variant),
@@ -63,6 +65,7 @@ export default function ChatGptLessonImport({ lessonId, lessonBlocks, maxBlocks,
     };
 
     const importLesson = async () => {
+        if (fileReading || importing) return;
         const imported = await lessonBlocks.importBlocks(lessonId, result.blocks, maxBlocks, publishLesson);
         if (imported) {
             setSource("");
@@ -71,6 +74,7 @@ export default function ChatGptLessonImport({ lessonId, lessonBlocks, maxBlocks,
     };
 
     const replaceLesson = async () => {
+        if (fileReading || importing) return;
         const imported = await lessonBlocks.replaceBlocks(lessonId, result.blocks, maxBlocks, publishLesson);
         if (imported) {
             setSource("");
@@ -119,16 +123,15 @@ export default function ChatGptLessonImport({ lessonId, lessonBlocks, maxBlocks,
                     <BsClipboard />{t(" Skopiuj wzór promptu")}</button>
             </div>
 
-            <label className="mt-5 block">
-                <span className="sr-only">{t("Treść lekcji z ChatGPT")}</span>
-                <textarea
-                    value={source}
-                    onChange={(event) => setSource(cleanChatGptText(event.target.value))}
-                    rows={14}
-                    placeholder={t("Wklej tutaj tekst rozpoczynający się od KROK 1...")}
-                    className="w-full resize-y rounded-2xl border border-white/10 bg-slate-950/80 px-4 py-4 font-mono text-sm leading-6 text-slate-200 outline-none transition placeholder:text-slate-600 focus:border-violet-400 focus:ring-4 focus:ring-violet-500/10"
-                />
-            </label>
+            <TextImportField
+                value={source}
+                onChange={value => setSource(cleanChatGptText(value))}
+                onReadingChange={setFileReading}
+                disabled={importing}
+                label={t("Treść lekcji z ChatGPT")}
+                rows={14}
+                placeholder={t("Wklej tutaj tekst rozpoczynający się od KROK 1...")}
+            />
 
             {source.trim() && (
                 <div className="mt-5 space-y-4">
@@ -188,7 +191,7 @@ export default function ChatGptLessonImport({ lessonId, lessonBlocks, maxBlocks,
                     <div className={`grid gap-3 ${existingCount > 0 ? "sm:grid-cols-2" : ""}`}>
                         <button
                             type="button"
-                            disabled={importing || result.blocks.length === 0 || result.errors.length > 0 || exceedsLessonLimit}
+                            disabled={importing || fileReading || result.blocks.length === 0 || result.errors.length > 0 || exceedsLessonLimit}
                             onClick={importLesson}
                             className="flex w-full items-center justify-center gap-3 rounded-2xl bg-gradient-to-r from-violet-500 to-blue-600 px-5 py-4 font-black text-white shadow-lg shadow-violet-500/15 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
                         >
@@ -201,7 +204,7 @@ export default function ChatGptLessonImport({ lessonId, lessonBlocks, maxBlocks,
                         {existingCount > 0 && (
                             <button
                                 type="button"
-                                disabled={importing || !canReplace}
+                                disabled={importing || fileReading || !canReplace}
                                 onClick={replaceLesson}
                                 className="flex w-full items-center justify-center gap-3 rounded-2xl border border-amber-300/30 bg-amber-500/10 px-5 py-4 font-black text-amber-100 transition hover:border-amber-300/60 hover:bg-amber-500/15 disabled:cursor-not-allowed disabled:opacity-40"
                             >

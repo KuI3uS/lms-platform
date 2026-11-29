@@ -3,18 +3,19 @@ import { useMemo, useState } from "react";
 import {
     BsCheckCircle,
     BsCloudArrowUp,
-    BsFileEarmarkText,
     BsX
 } from "react-icons/bs";
 import { apiFetch } from "../api/api";
 import { useFeedback } from "../context/FeedbackContext";
 import { parseLessonPlan, previewLessonPlan, buildLessonPlanBatches } from "../utils/lessonPlanImport";
+import TextImportField from "./TextImportField.jsx";
 
 export default function LessonPlanImport({ courseId, moduleCount, existingModules = [], onImported }) {
     const { t } = useLocale();
     const { confirm, showToast } = useFeedback();
     const [open, setOpen] = useState(false);
     const [source, setSource] = useState("");
+    const [fileReading, setFileReading] = useState(false);
     const [importing, setImporting] = useState(false);
     const [progress, setProgress] = useState(null);
     const parsed = useMemo(() => parseLessonPlan(source), [source]);
@@ -22,19 +23,8 @@ export default function LessonPlanImport({ courseId, moduleCount, existingModule
     const errors = [...parsed.errors, ...preview.errors];
     const canImport = parsed.lessonCount > 0
         && errors.length === 0
-        && !importing;
-
-    const loadFile = async event => {
-        const file = event.target.files?.[0];
-        event.target.value = "";
-        if (!file) return;
-
-        try {
-            setSource(await file.text());
-        } catch {
-            showToast("Nie udało się odczytać pliku.", "error");
-        }
-    };
+        && !importing
+        && !fileReading;
 
     const importPlan = async () => {
         if (!canImport) return;
@@ -121,26 +111,14 @@ export default function LessonPlanImport({ courseId, moduleCount, existingModule
                 </button>
             </header>
 
-            <div className="mt-6 flex flex-wrap items-center gap-3">
-                <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-white/10 bg-white/[0.05] px-4 py-2.5 text-sm font-black text-gray-200 transition hover:bg-white/10">
-                    <BsFileEarmarkText />{t("Wczytaj plik .txt lub .md")}<input
-                        type="file"
-                        accept=".txt,.md,text/plain,text/markdown"
-                        onChange={loadFile}
-                        disabled={importing}
-                        className="sr-only"
-                    />
-                </label>
-                <span className="text-xs text-gray-500">{t("albo wklej tekst poniżej")}</span>
-            </div>
-
-            <textarea
+            <TextImportField
                 value={source}
                 disabled={importing}
-                onChange={event => setSource(event.target.value)}
+                onReadingChange={setFileReading}
+                onChange={setSource}
+                label={t("Treść planu etapów i lekcji")}
                 rows={14}
                 placeholder={t("## ETAP 16 — Operatory warunkowe\nLekcje: Kilka kryteriów naraz; AND w praktyce; OR w praktyce")}
-                className="mt-4 w-full resize-y rounded-2xl border border-white/10 bg-slate-950/80 p-4 font-mono text-sm leading-6 text-gray-100 outline-none transition placeholder:text-slate-700 focus:border-cyan-400"
             />
 
             {source.trim() && (

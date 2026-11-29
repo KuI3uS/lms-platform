@@ -1,4 +1,22 @@
 const entries = `
+Import z pliku|||Import from a file|||Importar desde un archivo
+Wybierz plik z komputera|||Choose a file from your computer|||Selecciona un archivo de tu ordenador
+Wybierz plik .txt lub .md|||Choose a .txt or .md file|||Selecciona un archivo .txt o .md
+lub przeciągnij i upuść plik tutaj|||or drag and drop a file here|||o arrastra y suelta un archivo aquí
+TXT lub MD, do 10 MB. Treść wczyta się automatycznie do podglądu.|||TXT or MD, up to 10 MB. The content will load automatically into the preview.|||TXT o MD, hasta 10 MB. El contenido se cargará automáticamente en la vista previa.
+Treść do importu|||Content to import|||Contenido para importar
+Treść pakietu lekcji|||Lesson package content|||Contenido del paquete de lecciones
+Treść planu etapów i lekcji|||Stage and lesson plan content|||Contenido del plan de etapas y lecciones
+Odczytywanie pliku…|||Reading file…|||Leyendo archivo…
+Wczytano plik: {value0}|||File loaded: {value0}|||Archivo cargado: {value0}
+Wybierz jeden plik naraz.|||Choose one file at a time.|||Selecciona un archivo cada vez.
+Wybierz plik .txt lub .md. Plik ZIP najpierw rozpakuj.|||Choose a .txt or .md file. Extract the ZIP archive first.|||Selecciona un archivo .txt o .md. Primero descomprime el ZIP.
+Plik jest za duży. Maksymalny rozmiar to 10 MB.|||The file is too large. The maximum size is 10 MB.|||El archivo es demasiado grande. El tamaño máximo es de 10 MB.
+Plik jest pusty. Wybierz plik z treścią do importu.|||The file is empty. Choose a file containing material to import.|||El archivo está vacío. Selecciona un archivo con contenido para importar.
+To jest ścieżka do pliku. Przeciągnij sam plik z Findera lub Eksploratora albo użyj przycisku wyboru pliku.|||This is a file path. Drag the actual file from Finder or File Explorer, or use the file selection button.|||Esto es una ruta de archivo. Arrastra el archivo desde Finder o el Explorador, o utiliza el botón para seleccionarlo.
+Upuść plik, aby wczytać jego treść|||Drop the file to load its content|||Suelta el archivo para cargar su contenido
+Podgląd pojawi się automatycznie. Zapis zatwierdzisz przyciskiem importu.|||The preview will appear automatically. Confirm saving with the import button.|||La vista previa aparecerá automáticamente. Confirma el guardado con el botón de importación.
+Treść w polu nie została zmieniona.|||The content in the field has not been changed.|||El contenido del campo no se ha modificado.
 Prace uczniów|||Student submissions|||Trabajos de los alumnos
 Prompt do lekcji|||Prompt for the last lesson|||Prompt hasta la lección
 Prompt od lekcji|||Prompt from lesson|||Prompt desde la lección

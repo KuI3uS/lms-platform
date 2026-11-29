@@ -5,7 +5,6 @@ import {
     BsClipboard,
     BsCloudArrowUp,
     BsExclamationTriangle,
-    BsFileEarmarkText,
     BsStars,
     BsX
 } from "react-icons/bs";
@@ -13,6 +12,7 @@ import { useFeedback } from "../context/FeedbackContext";
 import { cleanChatGptText } from "../utils/chatGptReferences";
 import { getImportRepairPrompt } from "../utils/lessonImportPrompt";
 import { isImportMaterialError } from "../utils/apiResponseError.js";
+import TextImportField from "./TextImportField.jsx";
 import {
     getStageLessonPrompt,
     parseStageLessonImport,
@@ -32,6 +32,7 @@ export default function StageLessonPackageImport({
     const { confirm, showToast } = useFeedback();
     const [open, setOpen] = useState(false);
     const [source, setSource] = useState("");
+    const [fileReading, setFileReading] = useState(false);
     const [importError, setImportError] = useState("");
     const [importMaterialError, setImportMaterialError] = useState(false);
     const [publishLessons, setPublishLessons] = useState(true);
@@ -49,7 +50,8 @@ export default function StageLessonPackageImport({
         && errors.length === 0
         && !lessonsState.packageImporting
         && !lessonsState.publishingReady
-        && !lessonsState.loading;
+        && !lessonsState.loading
+        && !fileReading;
 
     const copyPrompt = async () => {
         try {
@@ -82,19 +84,6 @@ export default function StageLessonPackageImport({
             showToast("Skopiowano pakiet i konkretne błędy. Wklej do ChatGPT, a jego poprawioną odpowiedź ponownie tutaj.", "success");
         } catch {
             showToast("Nie udało się skopiować polecenia naprawy.", "error");
-        }
-    };
-
-    const loadFile = async event => {
-        const file = event.target.files?.[0];
-        event.target.value = "";
-        if (!file) return;
-
-        try {
-            setSource(cleanChatGptText(await file.text()));
-            setImportError("");
-        } catch {
-            showToast("Nie udało się odczytać pliku.", "error");
         }
     };
 
@@ -188,27 +177,20 @@ export default function StageLessonPackageImport({
                 >
                     <BsClipboard /> {promptLessons.length === currentLessons.length ? t("Skopiuj prompt dla całego etapu") : t("Skopiuj prompt: {value0} lekcji z zakresu", { value0: promptLessons.length })}
                 </button>
-                <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-white/10 bg-white/[0.05] px-4 py-2.5 text-sm font-black text-slate-200 transition hover:bg-white/10">
-                    <BsFileEarmarkText />{t(" Wczytaj plik .txt lub .md")}<input
-                        type="file"
-                        accept=".txt,.md,text/plain,text/markdown"
-                        onChange={loadFile}
-                        disabled={lessonsState.packageImporting}
-                        className="sr-only"
-                    />
-                </label>
             </div>
 
-            <textarea
+            <TextImportField
                 value={source}
                 disabled={lessonsState.packageImporting}
-                onChange={event => {
-                    setSource(cleanChatGptText(event.target.value));
+                onReadingChange={setFileReading}
+                onChange={value => {
+                    setSource(cleanChatGptText(value));
                     setImportError("");
+                    setImportMaterialError(false);
                 }}
+                label={t("Treść pakietu lekcji")}
                 rows={18}
                 placeholder={t("LEKCJA 1 — Tworzymy pierwsze repozytorium Git\nKROK 1\nTyp bloku\nTekst\n...\nKONIEC LEKCJI\n\nLEKCJA 2 — git status\nKROK 1\n...")}
-                className="mt-5 w-full resize-y rounded-2xl border border-white/10 bg-slate-950/85 p-4 font-mono text-sm leading-6 text-slate-200 outline-none transition placeholder:text-slate-700 focus:border-violet-400 disabled:opacity-60"
             />
 
             {source.trim() && (
