@@ -40,6 +40,7 @@ import { useAuth } from "../context/AuthContext";
 import { useFeedback } from "../context/FeedbackContext";
 import CourseSectionHeading from "../components/CourseSectionHeading";
 import LessonPlanImport from "../components/LessonPlanImport";
+import CourseLessonPackageImport from "../components/CourseLessonPackageImport.jsx";
 import CourseDuplicateCleanup from "../components/CourseDuplicateCleanup";
 import CourseRoadmapSearch from "../components/CourseRoadmapSearch";
 import StageExportDialog from "../components/StageExportDialog";
@@ -449,6 +450,17 @@ export default function ModulePage() {
                 active={search.active}
                 moduleCount={search.moduleCount}
                 lessonCount={search.lessonCount}
+            />}
+
+            {role === "ADMIN" && <CourseLessonPackageImport
+                key={courseId}
+                courseId={courseId}
+                modules={modules}
+                variant={isLanguageCourse ? "LANGUAGE" : "PROGRAMMING"}
+                onImported={async ({ refresh = true } = {}) => {
+                    roadmapCache.delete(String(courseId));
+                    if (refresh) await loadRoadmap();
+                }}
             />}
 
             {role === "ADMIN" && (
