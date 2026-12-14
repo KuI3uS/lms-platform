@@ -5,13 +5,26 @@ import jakarta.persistence.*;
 import java.util.List;
 
 @Entity
+@org.hibernate.annotations.BatchSize(size = 100)
 public class Question {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Column(length = 4000)
     private String content;
+
+    @Column(length = 160)
+    private String subject;
+
+    @Column(nullable = false, columnDefinition = "boolean default false")
+    private boolean examOnly;
+
+    public String getSubject() { return subject; }
+    public void setSubject(String subject) { this.subject = subject; }
+    public boolean isExamOnly() { return examOnly; }
+    public void setExamOnly(boolean examOnly) { this.examOnly = examOnly; }
 
     @ManyToOne
     @JoinColumn(name = "module_id")
@@ -19,6 +32,7 @@ public class Question {
     private CourseModule module;
 
     @OneToMany(mappedBy = "question", cascade = CascadeType.ALL)
+    @org.hibernate.annotations.BatchSize(size = 100)
     private List<Answer> answers;
 
     public Long getId() {

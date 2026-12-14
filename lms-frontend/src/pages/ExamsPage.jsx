@@ -25,6 +25,7 @@ function errorMessage(error) {
 }
 
 function examLabel(attempt, t) {
+    if (attempt.examType === "CLASS_TEST") return t("Sprawdzian — jedno podejście");
     if (attempt.examType === "LEVEL_FINAL") return t("Egzamin końcowy {value1}", { value1: attempt.cefrLevel });
     if (attempt.examType === "PLACEMENT") return t("Egzamin kwalifikacyjny {value1}", { value1: attempt.cefrLevel });
     return t("Egzamin próbny");
@@ -40,6 +41,7 @@ function ExamsContent() {
     const navigate = useNavigate();
     const [courses, setCourses] = useState([]);
     const [history, setHistory] = useState([]);
+    const [classTests, setClassTests] = useState([]);
     const [languagePaths, setLanguagePaths] = useState({});
     const [settings, setSettings] = useState({});
     const [loading, setLoading] = useState(true);
@@ -51,9 +53,10 @@ function ExamsContent() {
 
         async function load() {
             try {
-                const [courseData, historyData] = await Promise.all([
+                const [courseData, historyData, classTestData] = await Promise.all([
                     apiFetch(courseCatalogPath("/courses/my", language)),
-                    apiFetch("/exams/history/my")
+                    apiFetch("/exams/history/my"),
+                    apiFetch(`/exams/class-tests?lang=${language}`)
                 ]);
                 if (!active) return;
 
@@ -67,6 +70,7 @@ function ExamsContent() {
 
                 setCourses(list);
                 setHistory(historyData || []);
+                setClassTests(classTestData || []);
                 setLanguagePaths(Object.fromEntries(paths));
             } catch (loadError) {
                 if (active) setError(errorMessage(loadError));
@@ -134,6 +138,22 @@ function ExamsContent() {
                     {t(error)}
                 </div>
             )}
+
+            {classTests.length > 0 && <section aria-label={t("Sprawdziany — jedno podejście")}>
+                <h2 className="text-2xl font-semibold">{t("Sprawdziany — jedno podejście")}</h2>
+                <p className="mt-2 text-sm text-slate-600">{t("Czas i liczbę pytań ustala administrator. Odświeżenie nie resetuje czasu ani zestawu.")}</p>
+                <div className="mt-5 grid gap-5 xl:grid-cols-2">{classTests.map(test => <article key={test.moduleId} className="space-y-4 rounded-xl border border-teal-300 bg-white p-6">
+                    <p className="text-sm text-slate-600">{test.courseTitle}</p><h3 className="text-xl font-semibold">{test.title}</h3>
+                    <p>{t("Pytania: {count} · Czas: {minutes} min", { count: test.questionCount, minutes: test.durationMinutes })}</p>
+                    <p className="text-sm text-slate-600">{t("Maksymalnie {count} pkt. Zaliczenie od {passing} pkt.", { count: test.questionCount, passing: Math.ceil(test.questionCount / 2) })}</p>
+                    <button type="button" disabled={startingId === `class-${test.moduleId}`} className="rounded-lg bg-teal-700 px-5 py-3 font-semibold text-white disabled:opacity-50" onClick={async () => {
+                        if (test.attemptId) { navigate(`/exams/${test.attemptId}`); return; }
+                        try { setStartingId(`class-${test.moduleId}`); setError(""); const attempt = await apiFetch(`/exams/class-tests/${test.moduleId}/start`, { method: "POST" }); navigate(`/exams/${attempt.id}`); }
+                        catch (failure) { setError(errorMessage(failure)); }
+                        finally { setStartingId(null); }
+                    }}>{test.status === "NOT_OPEN" ? t("Podgląd administratora") : test.status === "READY" ? t("Rozpocznij sprawdzian") : test.status === "IN_PROGRESS" ? t("Wróć do sprawdzianu") : t("Zobacz wynik")}</button>
+                </article>)}</div>
+            </section>}
 
             <section>
                 <h2 className="text-2xl font-semibold">{t("Dostępne egzaminy")}</h2>

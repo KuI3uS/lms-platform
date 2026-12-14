@@ -3,6 +3,9 @@ package com.twojlogin.lms.controller;
 import com.twojlogin.lms.dto.ExamAttemptDto;
 import com.twojlogin.lms.dto.ExamStartRequest;
 import com.twojlogin.lms.dto.ExamSubmitRequest;
+import com.twojlogin.lms.dto.ExamSaveRequest;
+import com.twojlogin.lms.dto.ClassTestSummaryDto;
+import com.twojlogin.lms.service.ClassTestService;
 import com.twojlogin.lms.service.ExamService;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
@@ -15,9 +18,26 @@ import java.util.List;
 public class ExamController {
 
     private final ExamService examService;
+    private final ClassTestService classTests;
 
-    public ExamController(ExamService examService) {
+    public ExamController(ExamService examService, ClassTestService classTests) {
         this.examService = examService;
+        this.classTests = classTests;
+    }
+
+    @GetMapping("/class-tests")
+    public List<ClassTestSummaryDto> classTests(Authentication authentication, @RequestParam(defaultValue = "pl") String lang) {
+        return classTests.available(authentication, lang);
+    }
+
+    @PostMapping("/class-tests/{moduleId}/start")
+    public ExamAttemptDto startClassTest(@PathVariable Long moduleId, Authentication authentication) {
+        return classTests.start(moduleId, authentication);
+    }
+
+    @PutMapping("/{publicId}/answers")
+    public ExamAttemptDto saveAnswers(@PathVariable String publicId, @RequestBody ExamSaveRequest request, Authentication authentication) {
+        return classTests.saveAnswers(publicId, request, authentication);
     }
 
     @PostMapping("/start")
@@ -34,7 +54,7 @@ public class ExamController {
             @PathVariable String publicId,
             Authentication authentication
     ) {
-        return examService.get(publicId, authentication);
+        return classTests.getIfClassTest(publicId, authentication).orElseGet(() -> examService.get(publicId, authentication));
     }
 
     @PostMapping("/{publicId}/submit")
@@ -43,7 +63,7 @@ public class ExamController {
             @RequestBody ExamSubmitRequest request,
             Authentication authentication
     ) {
-        return examService.submit(publicId, request, authentication);
+        return classTests.submitIfClassTest(publicId, request, authentication).orElseGet(() -> examService.submit(publicId, request, authentication));
     }
 
     @GetMapping("/history/my")

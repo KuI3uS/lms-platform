@@ -21,6 +21,19 @@ public record ExamAttemptDto(
         LocalDateTime startedAt,
         LocalDateTime expiresAt,
         LocalDateTime submittedAt,
-        List<QuestionDto> questions
+        List<QuestionDto> questions,
+        List<ExamAnswerRequest> savedAnswers,
+        long answerRevision,
+        java.time.Instant serverTime,
+        java.time.Instant deadline
 ) {
+    public ExamAttemptDto(String id, Long courseId, String courseTitle,
+            com.twojlogin.lms.entity.ExamType examType, String cefrLevel, ExamAttemptStatus status,
+            int durationMinutes, int totalQuestions, int correctAnswers, double percentage, boolean passed,
+            int tabSwitchCount, LocalDateTime startedAt, LocalDateTime expiresAt, LocalDateTime submittedAt,
+            List<QuestionDto> questions) {
+        this(id, courseId, courseTitle, examType, cefrLevel, status, durationMinutes, totalQuestions,
+                correctAnswers, percentage, passed, tabSwitchCount, startedAt, expiresAt, submittedAt,
+                questions, List.of(), 0, null, null);
+    }
 }

@@ -50,7 +50,8 @@ class CourseModuleDeletionServiceTest {
                 attemptRepository,
                 reviewRepository,
                 examSubmissionRepository,
-                questionRepository
+                questionRepository,
+                mock(com.twojlogin.lms.repository.ExamAttemptRepository.class)
         );
 
         service.delete(7L);

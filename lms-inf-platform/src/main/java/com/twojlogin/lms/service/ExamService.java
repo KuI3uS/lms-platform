@@ -63,9 +63,10 @@ public class ExamService {
         User user = accessService.currentUser(authentication);
         Course course = accessService.requireCourseAccess(request.courseId(), authentication);
         ExamType examType = request.examType() == null ? ExamType.PRACTICE : request.examType();
+        if (examType == ExamType.CLASS_TEST) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Uruchom sprawdzian z listy sprawdzianów.");
         String cefrLevel = validateLanguageExam(user, course, examType, request.cefrLevel());
         List<Question> availableQuestions = new ArrayList<>(examType == ExamType.PRACTICE
-                ? questionRepository.findByModuleCourseId(course.getId())
+                ? questionRepository.findByModuleCourseId(course.getId()).stream().filter(q -> !q.isExamOnly()).toList()
                 : languageProgressService.questionsForLevel(course, cefrLevel));
 
         if (availableQuestions.isEmpty()) {

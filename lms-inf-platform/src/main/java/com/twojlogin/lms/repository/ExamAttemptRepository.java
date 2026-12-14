@@ -11,6 +11,20 @@ import java.util.Optional;
 
 public interface ExamAttemptRepository extends JpaRepository<ExamAttempt, Long> {
 
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from ExamAttempt a where a.publicId = :id")
+    Optional<ExamAttempt> findForUpdate(@Param("id") String id);
+
+    Optional<ExamAttempt> findByUserIdAndAssessmentModuleId(Long userId, Long moduleId);
+
+    @Query("select a.questionSetHash from ExamAttempt a where a.assessmentModuleId = :moduleId and a.questionSetHash is not null")
+    List<String> findQuestionSetHashes(@Param("moduleId") Long moduleId);
+
+    @Query("select a.publicId from ExamAttempt a where a.examType = com.twojlogin.lms.entity.ExamType.CLASS_TEST and a.status = com.twojlogin.lms.entity.ExamAttemptStatus.IN_PROGRESS and a.expiresAt <= :now")
+    List<String> findExpiredClassTestIds(@Param("now") java.time.LocalDateTime now);
+
+    void deleteByAssessmentModuleId(Long moduleId);
+
     Optional<ExamAttempt> findByPublicId(String publicId);
 
     List<ExamAttempt> findByUserIdOrderByStartedAtDesc(Long userId);

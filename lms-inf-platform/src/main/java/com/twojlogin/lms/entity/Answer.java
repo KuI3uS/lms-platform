@@ -34,6 +34,7 @@ public class Answer {
         this.content = content;
     }
 
+    @JsonIgnore
     public boolean isCorrect() {
         return correct;
     }

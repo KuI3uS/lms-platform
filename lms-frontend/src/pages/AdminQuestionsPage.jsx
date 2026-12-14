@@ -8,6 +8,7 @@ import {
 } from "react-icons/bs";
 import { apiFetch } from "../api/api";
 import { useFeedback } from "../context/FeedbackContext";
+import QuestionTextImport from "../components/QuestionTextImport";
 
 const emptyAnswers = () => [
     { content: "", correct: true },
@@ -27,6 +28,7 @@ export default function AdminQuestionsPage() {
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState("");
+    const [importBusy, setImportBusy] = useState(false);
 
     useEffect(() => {
         let active = true;
@@ -163,6 +165,7 @@ export default function AdminQuestionsPage() {
             <section className="grid gap-4 rounded-3xl border border-white/10 bg-white/[0.04] p-5 sm:grid-cols-2 sm:p-7">
                 <label className="text-sm font-bold text-slate-300">{t("Kurs")}<select
                         value={courseId}
+                        disabled={importBusy}
                         onChange={(event) => {
                             setLoading(true);
                             setError("");
@@ -183,6 +186,7 @@ export default function AdminQuestionsPage() {
                 </label>
                 <label className="text-sm font-bold text-slate-300">{t("Moduł")}<select
                         value={moduleId}
+                        disabled={importBusy}
                         onChange={(event) => {
                             setLoading(true);
                             setError("");
@@ -200,6 +204,8 @@ export default function AdminQuestionsPage() {
                     </select>
                 </label>
             </section>
+
+            <QuestionTextImport key={moduleId || "empty"} moduleId={moduleId} onBusy={setImportBusy} onImported={async () => setQuestions(await apiFetch(`/questions/module/${moduleId}`) || [])} />
 
             <form onSubmit={submit} className="space-y-5 rounded-3xl border border-white/10 bg-white/[0.04] p-5 sm:p-7">
                 <h2 className="flex items-center gap-3 text-2xl font-black">

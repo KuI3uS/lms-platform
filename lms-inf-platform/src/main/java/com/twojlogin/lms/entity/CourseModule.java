@@ -20,6 +20,22 @@ public class CourseModule {
 
     private boolean lessonsLocked;
 
+    @Column(nullable = false, columnDefinition = "boolean default false")
+    private boolean singleAttemptExam;
+    @Column(nullable = false, columnDefinition = "boolean default false")
+    private boolean examOpen;
+    private Integer examQuestionCount;
+    private Integer examDurationMinutes;
+
+    public boolean isSingleAttemptExam() { return singleAttemptExam; }
+    public void setSingleAttemptExam(boolean value) { singleAttemptExam = value; }
+    public boolean isExamOpen() { return examOpen; }
+    public void setExamOpen(boolean value) { examOpen = value; }
+    public int getExamQuestionCount() { return examQuestionCount == null ? 50 : examQuestionCount; }
+    public void setExamQuestionCount(int value) { examQuestionCount = value; }
+    public int getExamDurationMinutes() { return examDurationMinutes == null ? 30 : examDurationMinutes; }
+    public void setExamDurationMinutes(int value) { examDurationMinutes = value; }
+
     private String cefrLevel;
 
     @ManyToOne

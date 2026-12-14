@@ -12,6 +12,7 @@ import homeDesignMessages from "../i18n/homeDesignMessages.js";
 import workspaceDesignMessages from "../i18n/workspaceDesignMessages.js";
 import stageExportMessages from "../i18n/stageExportMessages.js";
 import courseImportMessages from "../i18n/courseImportMessages.js";
+import questionImportMessages from "../i18n/questionImportMessages.js";
 import publicLearningMessages from "../i18n/publicLearningMessages.js";
 
 export const SUPPORTED_LANGUAGES = Object.freeze([
@@ -19,7 +20,7 @@ export const SUPPORTED_LANGUAGES = Object.freeze([
     { value: "en", label: "English", short: "EN", locale: "en-GB" },
     { value: "es", label: "Español", short: "ES", locale: "es-ES" }
 ]);
-export const UI_MESSAGES = { ...extraMessages1, ...extraMessages2, ...extraMessages3, ...extraMessages4, ...publicMessages, ...studentMessages, ...workspaceMessages, ...coreMessages, ...runnerMessages, ...courseLocaleMessages, ...homeDesignMessages, ...workspaceDesignMessages, ...stageExportMessages, ...publicLearningMessages, ...courseImportMessages };
+export const UI_MESSAGES = { ...extraMessages1, ...extraMessages2, ...extraMessages3, ...extraMessages4, ...publicMessages, ...studentMessages, ...workspaceMessages, ...coreMessages, ...runnerMessages, ...courseLocaleMessages, ...homeDesignMessages, ...workspaceDesignMessages, ...stageExportMessages, ...publicLearningMessages, ...courseImportMessages, ...questionImportMessages };
 
 export function normalizeUiLanguage(value) {
     const code = String(value || "").toLowerCase().split(/[-_]/)[0];

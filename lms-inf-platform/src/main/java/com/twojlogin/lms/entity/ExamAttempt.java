@@ -9,6 +9,7 @@ import java.util.List;
 @Entity
 @Table(
         name = "exam_attempts",
+        uniqueConstraints = @UniqueConstraint(name = "uk_exam_user_assessment", columnNames = {"user_id", "assessment_module_id"}),
         indexes = @Index(
                 name = "idx_exam_user_course_status",
                 columnList = "user_id, course_id, status, passed"
@@ -36,7 +37,23 @@ public class ExamAttempt {
     private ExamAttemptStatus status;
 
     @Enumerated(EnumType.STRING)
+    @Column(length = 32, columnDefinition = "varchar(32)")
     private ExamType examType;
+
+    // Nullable for existing practice/CEFR attempts. A module identifies one formal test.
+    @Column(name = "assessment_module_id")
+    private Long assessmentModuleId;
+    @Column(nullable = false, columnDefinition = "bigint default 0")
+    private long answerRevision;
+    @Column(length = 64)
+    private String questionSetHash;
+
+    public Long getAssessmentModuleId() { return assessmentModuleId; }
+    public void setAssessmentModuleId(Long value) { assessmentModuleId = value; }
+    public long getAnswerRevision() { return answerRevision; }
+    public void setAnswerRevision(long value) { answerRevision = value; }
+    public String getQuestionSetHash() { return questionSetHash; }
+    public void setQuestionSetHash(String value) { questionSetHash = value; }
 
     private String cefrLevel;
 

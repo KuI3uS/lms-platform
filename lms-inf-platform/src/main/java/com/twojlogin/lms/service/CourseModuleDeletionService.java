@@ -7,6 +7,7 @@ import com.twojlogin.lms.repository.LessonProgressRepository;
 import com.twojlogin.lms.repository.LessonRepository;
 import com.twojlogin.lms.repository.LessonSubmissionRepository;
 import com.twojlogin.lms.repository.QuestionRepository;
+import com.twojlogin.lms.repository.ExamAttemptRepository;
 import com.twojlogin.lms.repository.SubmissionRepository;
 import com.twojlogin.lms.repository.TaskAttemptRepository;
 import jakarta.transaction.Transactional;
@@ -27,6 +28,7 @@ public class CourseModuleDeletionService {
     private final LanguageReviewProgressRepository reviewRepository;
     private final SubmissionRepository submissionRepository;
     private final QuestionRepository questionRepository;
+    private final ExamAttemptRepository examAttemptRepository;
 
     public CourseModuleDeletionService(
             CourseModuleRepository moduleRepository,
@@ -36,7 +38,8 @@ public class CourseModuleDeletionService {
             TaskAttemptRepository taskAttemptRepository,
             LanguageReviewProgressRepository reviewRepository,
             SubmissionRepository submissionRepository,
-            QuestionRepository questionRepository
+            QuestionRepository questionRepository,
+            ExamAttemptRepository examAttemptRepository
     ) {
         this.moduleRepository = moduleRepository;
         this.lessonRepository = lessonRepository;
@@ -46,6 +49,7 @@ public class CourseModuleDeletionService {
         this.reviewRepository = reviewRepository;
         this.submissionRepository = submissionRepository;
         this.questionRepository = questionRepository;
+        this.examAttemptRepository = examAttemptRepository;
     }
 
     @Transactional
@@ -66,6 +70,8 @@ public class CourseModuleDeletionService {
         lessonRepository.deleteAll(lessons);
         lessonRepository.flush();
         submissionRepository.deleteByModuleId(moduleId);
+        examAttemptRepository.deleteByAssessmentModuleId(moduleId);
+        examAttemptRepository.flush();
         questionRepository.deleteAll(questionRepository.findByModuleId(moduleId));
         moduleRepository.deleteById(moduleId);
     }

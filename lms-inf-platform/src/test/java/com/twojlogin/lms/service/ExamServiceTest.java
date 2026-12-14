@@ -115,4 +115,12 @@ class ExamServiceTest {
         question.setAnswers(List.of(answer));
         return question;
     }
+
+    @Test
+    void privateClassTestQuestionsCannotBeDrawnInUnlimitedPracticeMode() {
+        Question secret = question(1L, "Tylko sprawdzian"); secret.setExamOnly(true);
+        when(questionRepository.findByModuleCourseId(course.getId())).thenReturn(List.of(secret));
+        org.junit.jupiter.api.Assertions.assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                () -> service.start(new ExamStartRequest(course.getId(), 20, 40), authentication));
+    }
 }

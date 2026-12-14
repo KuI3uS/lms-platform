@@ -7,6 +7,7 @@ import com.twojlogin.lms.entity.CourseModule;
 import com.twojlogin.lms.entity.Question;
 import com.twojlogin.lms.repository.CourseModuleRepository;
 import com.twojlogin.lms.repository.QuestionRepository;
+import com.twojlogin.lms.repository.ExamAttemptQuestionRepository;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
@@ -21,13 +22,15 @@ public class QuestionController {
     private final QuestionRepository questionRepository;
     private final CourseModuleRepository moduleRepository;
     private final CourseAccessService accessService;
+    private final ExamAttemptQuestionRepository attemptQuestions;
 
     public QuestionController(QuestionRepository questionRepository,
                               CourseModuleRepository moduleRepository,
-                              CourseAccessService accessService) {
+                              CourseAccessService accessService, ExamAttemptQuestionRepository attemptQuestions) {
         this.questionRepository = questionRepository;
         this.moduleRepository = moduleRepository;
         this.accessService = accessService;
+        this.attemptQuestions = attemptQuestions;
     }
 
     @PreAuthorize("hasRole('ADMIN')")
@@ -37,6 +40,8 @@ public class QuestionController {
 
         CourseModule module = moduleRepository.findById(moduleId)
                 .orElseThrow(() -> new RuntimeException("Module not found"));
+        if (module.isSingleAttemptExam()) throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.CONFLICT, "Do puli sprawdzianu dodawaj pytania przez import TXT.");
 
         Question question = new Question();
         question.setContent(request.content);
@@ -61,13 +66,17 @@ public class QuestionController {
             Authentication authentication
     ) {
         accessService.requireModuleAccess(moduleId, authentication);
+        boolean admin = accessService.isAdmin(accessService.currentUser(authentication));
         return questionRepository.findByModuleId(moduleId).stream()
+                .filter(question -> admin || !question.isExamOnly())
                 .map(QuestionDto::from)
                 .toList();
     }
     @PreAuthorize("hasRole('ADMIN')")
     @DeleteMapping("/{id}")
     public void delete(@PathVariable Long id) {
+        if (attemptQuestions.existsByQuestionId(id)) throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.CONFLICT, "Pytanie jest już użyte w zapisanym podejściu. Nie można zmieniać historii sprawdzianu.");
         questionRepository.deleteById(id);
     }
 }

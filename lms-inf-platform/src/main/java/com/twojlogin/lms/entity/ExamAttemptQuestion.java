@@ -24,6 +24,12 @@ public class ExamAttemptQuestion {
     private Long selectedAnswerId;
     private boolean answeredCorrectly;
 
+    @Column(length = 300)
+    private String answerOrder;
+
+    public String getAnswerOrder() { return answerOrder; }
+    public void setAnswerOrder(String value) { answerOrder = value; }
+
     public Long getId() {
         return id;
     }

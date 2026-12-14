@@ -9,6 +9,7 @@ import {
     BsTrophyFill
 } from "react-icons/bs";
 import { apiFetch } from "../api/api";
+import { useFeedback } from "../context/FeedbackContext";
 
 function formatTime(seconds) {
     const safe = Math.max(0, seconds);
@@ -21,6 +22,7 @@ export default function ExamAttemptPage() {
     const { t } = useLocale();
     const { attemptId } = useParams();
     const navigate = useNavigate();
+    const { confirm } = useFeedback();
     const [attempt, setAttempt] = useState(null);
     const [answers, setAnswers] = useState({});
     const [remaining, setRemaining] = useState(0);
@@ -30,6 +32,10 @@ export default function ExamAttemptPage() {
     const answersRef = useRef({});
     const tabSwitchesRef = useRef(0);
     const submittedRef = useRef(false);
+    const revisionRef = useRef(0);
+    const saveQueueRef = useRef(Promise.resolve());
+    const serverOffsetRef = useRef(0);
+    const [saveState, setSaveState] = useState("saved");
 
     const finishExam = useCallback(async () => {
         if (submittedRef.current) return;
@@ -45,7 +51,8 @@ export default function ExamAttemptPage() {
                         questionId: Number(questionId),
                         answerId
                     })),
-                    tabSwitchCount: tabSwitchesRef.current
+                    tabSwitchCount: tabSwitchesRef.current,
+                    revision: revisionRef.current
                 })
             });
             setAttempt(result);
@@ -63,9 +70,14 @@ export default function ExamAttemptPage() {
             .then((data) => {
                 if (!active) return;
                 setAttempt(data);
+                const restored = Object.fromEntries((data.savedAnswers || []).map(answer => [answer.questionId, answer.answerId]));
+                answersRef.current = restored;
+                setAnswers(restored);
+                revisionRef.current = data.answerRevision || 0;
+                serverOffsetRef.current = data.serverTime ? new Date(data.serverTime).getTime() - Date.now() : 0;
                 setRemaining(Math.max(
                     0,
-                    Math.floor((new Date(data.expiresAt).getTime() - Date.now()) / 1000)
+                    Math.ceil((new Date(data.deadline || data.expiresAt).getTime() - Date.now() - serverOffsetRef.current) / 1000)
                 ));
                 if (data.status !== "IN_PROGRESS") submittedRef.current = true;
             })
@@ -85,7 +97,7 @@ export default function ExamAttemptPage() {
         const timer = window.setInterval(() => {
             const seconds = Math.max(
                 0,
-                Math.floor((new Date(attempt.expiresAt).getTime() - Date.now()) / 1000)
+                Math.ceil((new Date(attempt.deadline || attempt.expiresAt).getTime() - Date.now() - serverOffsetRef.current) / 1000)
             );
             setRemaining(seconds);
             if (seconds === 0) finishExam();
@@ -103,10 +115,38 @@ export default function ExamAttemptPage() {
         return () => document.removeEventListener("visibilitychange", onVisibilityChange);
     }, [attempt?.status]);
 
+    const persistAnswers = useCallback((snapshot, revision) => {
+        setSaveState("saving");
+        saveQueueRef.current = saveQueueRef.current.catch(() => {}).then(async () => {
+            const result = await apiFetch(`/exams/${attemptId}/answers`, {
+                method: "PUT", body: JSON.stringify({ revision, answers: Object.entries(snapshot).map(([questionId, answerId]) => ({ questionId: Number(questionId), answerId })) })
+            });
+            if (result.status !== "IN_PROGRESS") {
+                submittedRef.current = true;
+                setAttempt(result);
+            }
+            if (revision === revisionRef.current) setSaveState("saved");
+        }).catch(() => { if (!submittedRef.current) setSaveState("error"); });
+    }, [attemptId]);
+
+    useEffect(() => {
+        if (attempt?.examType !== "CLASS_TEST" || attempt.status !== "IN_PROGRESS" || saveState !== "error") return undefined;
+        const timer = window.setTimeout(() => persistAnswers(answersRef.current, revisionRef.current), 3000);
+        return () => window.clearTimeout(timer);
+    }, [attempt?.examType, attempt?.status, saveState, persistAnswers]);
+
     const selectAnswer = (questionId, answerId) => {
+        if (submittedRef.current || submitting || remaining <= 0) return;
         const next = { ...answersRef.current, [questionId]: answerId };
         answersRef.current = next;
         setAnswers(next);
+        if (attempt.examType === "CLASS_TEST") persistAnswers(next, ++revisionRef.current);
+    };
+
+    const requestFinish = async () => {
+        if (attempt.examType === "CLASS_TEST" && !await confirm({ title: t("Wyślij sprawdzian"),
+            message: t("Po wysłaniu zobaczysz wynik. Nie będzie można zmienić odpowiedzi ani rozpocząć kolejnego podejścia."), confirmLabel: t("Wyślij sprawdzian") })) return;
+        finishExam();
     };
 
     if (loading) {
@@ -182,6 +222,11 @@ export default function ExamAttemptPage() {
                 </div>
             )}
 
+            {attempt.examType === "CLASS_TEST" && <div role="status" aria-live="polite" className={`rounded-xl border p-4 text-sm ${saveState === "error" ? "border-amber-400 bg-amber-950 text-amber-100" : "border-slate-600 bg-slate-900 text-slate-200"}`}>
+                <p>{t("Możesz zmieniać zaznaczenia do wysłania lub końca czasu. Po zakończeniu zobaczysz wynik bez klucza odpowiedzi.")}</p>
+                <p className="mt-2 font-semibold">{t(saveState === "saving" ? "Zapisywanie odpowiedzi…" : saveState === "error" ? "Brak potwierdzenia zapisu. Sprawdź połączenie — ponawiam zapis." : "Odpowiedzi zapisane")}</p>
+            </div>}
+
             <div className="space-y-5">
                 {attempt.questions.map((question, questionIndex) => (
                     <section key={question.id} className="rounded-3xl border border-white/10 bg-white/[0.04] p-5 sm:p-7">
@@ -189,7 +234,7 @@ export default function ExamAttemptPage() {
                         </p>
                         <h2 className="mt-3 text-lg font-black leading-8 sm:text-xl">{question.content}</h2>
                         <div className="mt-5 grid gap-3">
-                            {question.answers.map((answer) => {
+                            {question.answers.map((answer, answerIndex) => {
                                 const checked = answers[question.id] === answer.id;
                                 return (
                                     <label
@@ -204,10 +249,11 @@ export default function ExamAttemptPage() {
                                             type="radio"
                                             name={`question-${question.id}`}
                                             checked={checked}
+                                            disabled={submitting || remaining <= 0}
                                             onChange={() => selectAnswer(question.id, answer.id)}
                                             className="mt-1 accent-violet-500"
                                         />
-                                        <span className="leading-7 text-slate-200">{answer.content}</span>
+                                        <span className="leading-7 text-slate-200"><strong className="mr-2">{String.fromCharCode(65 + answerIndex)}.</strong>{answer.content}</span>
                                     </label>
                                 );
                             })}
@@ -223,10 +269,10 @@ export default function ExamAttemptPage() {
                     <button
                         type="button"
                         disabled={submitting}
-                        onClick={finishExam}
+                        onClick={requestFinish}
                         className="rounded-2xl bg-gradient-to-r from-violet-500 to-blue-600 px-7 py-3.5 font-black disabled:opacity-60"
                     >
-                        {submitting ? t("Sprawdzanie...") : t("Zakończ i sprawdź wynik")}
+                        {submitting ? t("Sprawdzanie...") : attempt.examType === "CLASS_TEST" ? t("Wyślij sprawdzian") : t("Zakończ i sprawdź wynik")}
                     </button>
                 </div>
             </div>
