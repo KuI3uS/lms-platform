@@ -22,6 +22,12 @@ public class User {
 
     private boolean enabled = false;
     @JsonIgnore
+    private LocalDateTime classTestBlockedUntil;
+
+    @JsonIgnore
+    public LocalDateTime getClassTestBlockedUntil() { return classTestBlockedUntil; }
+    public void setClassTestBlockedUntil(LocalDateTime value) { classTestBlockedUntil = value; }
+    @JsonIgnore
     private String verificationToken;
     @JsonIgnore
     private LocalDateTime verificationTokenExpiresAt;

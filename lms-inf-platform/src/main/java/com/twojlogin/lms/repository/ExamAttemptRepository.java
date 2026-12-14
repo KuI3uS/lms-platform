@@ -17,13 +17,15 @@ public interface ExamAttemptRepository extends JpaRepository<ExamAttempt, Long> 
 
     Optional<ExamAttempt> findByUserIdAndAssessmentModuleId(Long userId, Long moduleId);
 
-    @Query("select a.questionSetHash from ExamAttempt a where a.assessmentModuleId = :moduleId and a.questionSetHash is not null")
+    @Query("select a.questionSetHash from ExamAttempt a where (a.assessmentModuleId = :moduleId or a.archivedAssessmentModuleId = :moduleId) and a.questionSetHash is not null")
     List<String> findQuestionSetHashes(@Param("moduleId") Long moduleId);
 
     @Query("select a.publicId from ExamAttempt a where a.examType = com.twojlogin.lms.entity.ExamType.CLASS_TEST and a.status = com.twojlogin.lms.entity.ExamAttemptStatus.IN_PROGRESS and a.expiresAt <= :now")
     List<String> findExpiredClassTestIds(@Param("now") java.time.LocalDateTime now);
 
-    void deleteByAssessmentModuleId(Long moduleId);
+    void deleteByAssessmentModuleIdOrArchivedAssessmentModuleId(Long moduleId, Long archivedModuleId);
+
+    List<ExamAttempt> findByUserIdAndExamTypeAndStatus(Long userId, com.twojlogin.lms.entity.ExamType type, ExamAttemptStatus status);
 
     Optional<ExamAttempt> findByPublicId(String publicId);
 

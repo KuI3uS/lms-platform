@@ -19,7 +19,8 @@ class ClassTestServiceTest {
     QuestionRepository questions = mock(QuestionRepository.class);
     ExamAttemptRepository attempts = mock(ExamAttemptRepository.class);
     CourseAccessService access = mock(CourseAccessService.class);
-    ClassTestService service = new ClassTestService(modules, questions, attempts, access);
+    UserRepository users = mock(UserRepository.class);
+    ClassTestService service = new ClassTestService(modules, questions, attempts, access, users);
     Authentication auth = mock(Authentication.class);
     CourseModule module;
     User user;
@@ -31,10 +32,11 @@ class ClassTestServiceTest {
         module.setSingleAttemptExam(true); module.setExamQuestionCount(50); module.setExamDurationMinutes(30);
         module.setExamOpen(true);
         when(access.currentUser(auth)).thenAnswer(call -> user);
+        when(users.findByIdForUpdate(any())).thenAnswer(call -> Optional.of(user));
         when(modules.findForExamUpdate(9L)).thenReturn(Optional.of(module));
         List<Question> pool = LongStream.rangeClosed(1, 200).mapToObj(this::question).toList();
         when(questions.findByModuleId(9L)).thenReturn(pool);
-        when(attempts.findByUserIdAndAssessmentModuleId(any(), any())).thenAnswer(call -> stored.stream().filter(a -> a.getUser().getId().equals(call.getArgument(0))).findFirst());
+        when(attempts.findByUserIdAndAssessmentModuleId(any(), any())).thenAnswer(call -> stored.stream().filter(a -> a.getUser().getId().equals(call.getArgument(0)) && Objects.equals(a.getAssessmentModuleId(), call.getArgument(1))).findFirst());
         when(attempts.findQuestionSetHashes(9L)).thenAnswer(call -> stored.stream().map(ExamAttempt::getQuestionSetHash).toList());
         when(attempts.save(any())).thenAnswer(call -> {
             ExamAttempt a = call.getArgument(0); if (!stored.contains(a)) stored.add(a); return a;
@@ -121,5 +123,90 @@ class ClassTestServiceTest {
         module.setExamOpen(false);
         assertThrows(ResponseStatusException.class, () -> service.start(9L, auth));
         assertTrue(stored.isEmpty());
+    }
+
+    ExamFocusRequest departure() { return new ExamFocusRequest(UUID.randomUUID().toString(), "HIDDEN"); }
+    @Test void firstTwoWarnThirdTerminatesAndBlocksAccountForOneHour() {
+        var first = service.start(9L, auth);
+        var answers = stored.get(0).getQuestions().stream().map(this::correct).toList();
+        service.saveAnswers(first.id(), new ExamSaveRequest(answers, 1), auth);
+        var one = service.focusEvent(first.id(), departure(), auth);
+        assertEquals(1, one.tabSwitchCount()); assertEquals(ExamAttemptStatus.IN_PROGRESS, one.status());
+        assertEquals(0, one.correctAnswers());
+        var two = service.focusEvent(first.id(), departure(), auth);
+        assertEquals(2, two.tabSwitchCount()); assertEquals(ExamAttemptStatus.IN_PROGRESS, two.status());
+        Instant before = Instant.now();
+        var three = service.focusEvent(first.id(), departure(), auth);
+        assertEquals(3, three.tabSwitchCount()); assertTrue(three.focusTerminated()); assertFalse(three.passed());
+        assertEquals(50, three.correctAnswers()); assertTrue(three.questions().isEmpty());
+        assertTrue(three.blockedUntil().isAfter(before.plusSeconds(3599)));
+        assertTrue(three.blockedUntil().isBefore(Instant.now().plusSeconds(3601)));
+        assertThrows(ResponseStatusException.class, () -> service.start(9L, auth));
+        var repeated = service.focusEvent(first.id(), departure(), auth);
+        assertEquals(three.blockedUntil(), repeated.blockedUntil());
+        assertEquals(3, repeated.tabSwitchCount());
+    }
+    @Test void repeatedNetworkRequestsDoNotAddWarningsAndSubmitCannotResetThem() {
+        var first = service.start(9L, auth);
+        var event = departure();
+        service.focusEvent(first.id(), event, auth); service.focusEvent(first.id(), event, auth);
+        assertEquals(1, stored.get(0).getTabSwitchCount());
+        var result = service.submitIfClassTest(first.id(), new ExamSubmitRequest(List.of(), 0, 1L), auth).orElseThrow();
+        assertEquals(1, result.tabSwitchCount()); assertFalse(result.focusTerminated());
+        assertFalse(service.focusEvent(first.id(), departure(), auth).focusTerminated());
+        assertNull(user.getClassTestBlockedUntil());
+    }
+    @Test void cooldownCannotBeBypassedWithAnotherModuleAndRetryPreservesTheOldAttempt() {
+        var first = service.start(9L, auth);
+        service.focusEvent(first.id(), departure(), auth); service.focusEvent(first.id(), departure(), auth);
+        service.focusEvent(first.id(), departure(), auth);
+        CourseModule other = new CourseModule(); other.setId(10L); other.setCourse(module.getCourse()); other.setSingleAttemptExam(true); other.setExamOpen(true);
+        when(modules.findForExamUpdate(10L)).thenReturn(Optional.of(other));
+        assertThrows(ResponseStatusException.class, () -> service.start(10L, auth));
+        user.setClassTestBlockedUntil(LocalDateTime.now(ZoneOffset.UTC).minusSeconds(1));
+        // Production flush persists the archived row before creating its replacement.
+        var retry = service.start(9L, auth);
+        assertNotEquals(first.id(), retry.id()); assertEquals(0, retry.tabSwitchCount());
+        assertEquals(2, stored.size()); assertNull(stored.get(0).getAssessmentModuleId());
+        assertEquals(9L, stored.get(0).getArchivedAssessmentModuleId()); assertTrue(stored.get(0).isFocusTerminated());
+        assertNotEquals(stored.get(0).getQuestionSetHash(), stored.get(1).getQuestionSetHash());
+        assertEquals(ExamAttemptStatus.SUBMITTED, service.getIfClassTest(first.id(), auth).orElseThrow().status());
+    }
+    @Test void invalidFocusEventsAndAnotherUsersReportsAreRejected() {
+        var first = service.start(9L, auth);
+        assertThrows(ResponseStatusException.class, () -> service.focusEvent(first.id(), new ExamFocusRequest("bad", "HIDDEN"), auth));
+        assertThrows(ResponseStatusException.class, () -> service.focusEvent(first.id(), new ExamFocusRequest(UUID.randomUUID().toString(), "https://example.com"), auth));
+        user = new User(); user.setId(2L);
+        assertThrows(ResponseStatusException.class, () -> service.focusEvent(first.id(), departure(), auth));
+        assertThrows(ResponseStatusException.class, () -> service.focusStatus(first.id(), auth));
+        assertEquals(0, stored.get(0).getTabSwitchCount());
+    }
+    @Test void closingHidesStudentCardIncludingExistingAttemptsButAllowsAlreadyStartedWork() {
+        when(modules.findClassTestModules()).thenReturn(List.of(module));
+        when(access.hasAccess(user, module.getCourse())).thenReturn(true);
+        when(access.hasLevelAccess(user, module)).thenReturn(true);
+        assertEquals(1, service.available(auth, "pl").size());
+        var first = service.start(9L, auth);
+        module.setExamOpen(false);
+        assertTrue(service.available(auth, "pl").isEmpty());
+        assertEquals(first.id(), service.start(9L, auth).id());
+        assertEquals(ExamAttemptStatus.SUBMITTED, service.submitIfClassTest(first.id(), new ExamSubmitRequest(List.of(), 0, 1L), auth).orElseThrow().status());
+        module.setExamOpen(true);
+        assertEquals("SUBMITTED", service.available(auth, "pl").get(0).status());
+        module.setExamOpen(false);
+        when(access.isAdmin(user)).thenReturn(true);
+        assertEquals(1, service.available(auth, "pl").size());
+    }
+    @Test void listsCooldownAndRetakeAvailabilityUsingServerTime() {
+        when(modules.findClassTestModules()).thenReturn(List.of(module));
+        when(access.hasAccess(user, module.getCourse())).thenReturn(true);
+        when(access.hasLevelAccess(user, module)).thenReturn(true);
+        var first = service.start(9L, auth);
+        service.focusEvent(first.id(), departure(), auth); service.focusEvent(first.id(), departure(), auth);
+        service.focusEvent(first.id(), departure(), auth);
+        var summary = service.available(auth, "pl").get(0);
+        assertEquals("COOLDOWN", summary.status()); assertNotNull(summary.blockedUntil());
+        user.setClassTestBlockedUntil(LocalDateTime.now(ZoneOffset.UTC).minusSeconds(1));
+        assertEquals("RETRY_AVAILABLE", service.available(auth, "pl").get(0).status());
     }
 }

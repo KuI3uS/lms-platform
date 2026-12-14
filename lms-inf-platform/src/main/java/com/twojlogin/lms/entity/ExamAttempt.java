@@ -43,6 +43,21 @@ public class ExamAttempt {
     // Nullable for existing practice/CEFR attempts. A module identifies one formal test.
     @Column(name = "assessment_module_id")
     private Long assessmentModuleId;
+    // Historical association when a focus-terminated attempt is replaced after its cooldown.
+    private Long archivedAssessmentModuleId;
+    @Column(nullable = false, columnDefinition = "boolean default false")
+    private boolean focusTerminated;
+    private LocalDateTime focusBlockedUntil;
+    @OneToMany(mappedBy = "attempt", cascade = CascadeType.ALL, orphanRemoval = true)
+    private List<ExamFocusEvent> focusEvents = new ArrayList<>();
+
+    public Long getArchivedAssessmentModuleId() { return archivedAssessmentModuleId; }
+    public void setArchivedAssessmentModuleId(Long value) { archivedAssessmentModuleId = value; }
+    public boolean isFocusTerminated() { return focusTerminated; }
+    public void setFocusTerminated(boolean value) { focusTerminated = value; }
+    public LocalDateTime getFocusBlockedUntil() { return focusBlockedUntil; }
+    public void setFocusBlockedUntil(LocalDateTime value) { focusBlockedUntil = value; }
+    public List<ExamFocusEvent> getFocusEvents() { return focusEvents; }
     @Column(nullable = false, columnDefinition = "bigint default 0")
     private long answerRevision;
     @Column(length = 64)

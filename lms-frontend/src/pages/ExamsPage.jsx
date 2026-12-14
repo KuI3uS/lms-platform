@@ -14,6 +14,7 @@ import WorkspacePageHeader from "../components/WorkspacePageHeader";
 import { apiFetch } from "../api/api";
 import { getCourseCover } from "../utils/courseCover";
 import { courseCatalogPath, courseMatchesLanguage } from "../utils/courseContentLanguage";
+import { useFeedback } from "../context/FeedbackContext";
 
 function errorMessage(error) {
     try {
@@ -38,6 +39,7 @@ export default function ExamsPage() {
 
 function ExamsContent() {
     const { t, language } = useLocale();
+    const { confirm } = useFeedback();
     const navigate = useNavigate();
     const [courses, setCourses] = useState([]);
     const [history, setHistory] = useState([]);
@@ -83,6 +85,16 @@ function ExamsContent() {
         return () => {
             active = false;
         };
+    }, [language]);
+
+    useEffect(() => {
+        let active = true;
+        const refresh = () => {
+            apiFetch(`/exams/class-tests?lang=${language}`).then(data => { if (active) setClassTests(data || []); }).catch(() => {});
+        };
+        const timer = window.setInterval(refresh, 10000);
+        window.addEventListener("focus", refresh);
+        return () => { active = false; window.clearInterval(timer); window.removeEventListener("focus", refresh); };
     }, [language]);
 
     const changeSetting = (courseId, field, value) => {
@@ -146,12 +158,16 @@ function ExamsContent() {
                     <p className="text-sm text-slate-600">{test.courseTitle}</p><h3 className="text-xl font-semibold">{test.title}</h3>
                     <p>{t("Pytania: {count} · Czas: {minutes} min", { count: test.questionCount, minutes: test.durationMinutes })}</p>
                     <p className="text-sm text-slate-600">{t("Maksymalnie {count} pkt. Zaliczenie od {passing} pkt.", { count: test.questionCount, passing: Math.ceil(test.questionCount / 2) })}</p>
-                    <button type="button" disabled={startingId === `class-${test.moduleId}`} className="rounded-lg bg-teal-700 px-5 py-3 font-semibold text-white disabled:opacity-50" onClick={async () => {
-                        if (test.attemptId) { navigate(`/exams/${test.attemptId}`); return; }
+                    <p className="text-sm text-slate-600">{t("Dwa ostrzeżenia za opuszczenie ekranu. Trzecie kończy podejście; ponowna próba z nowym zestawem po 60 minutach.")}</p>
+                    {test.status === "COOLDOWN" && <p role="status" className="rounded-lg bg-amber-50 p-3 font-semibold text-amber-900">{t("Sprawdziany zablokowane do: {time}.", { time: new Date(test.blockedUntil).toLocaleString(language) })}</p>}
+                    <button type="button" disabled={startingId === `class-${test.moduleId}` || test.status === "COOLDOWN"} className="rounded-lg bg-teal-700 px-5 py-3 font-semibold text-white disabled:opacity-50" onClick={async () => {
+                        if (test.attemptId && test.status !== "RETRY_AVAILABLE") { navigate(`/exams/${test.attemptId}`); return; }
+                        if (!await confirm({ title: t("Zasady sprawdzianu"), message: t("Zmiana karty, ukrycie strony lub utrata aktywności okna mogą zostać zapisane jako opuszczenie sprawdzianu. Ostrzeżenia 1 i 2 pozwalają kontynuować. Trzecie przerywa podejście i blokuje sprawdziany na 60 minut. Po przerwie możesz spróbować ponownie z nowym zestawem. Zwykłe wysłanie lub koniec czasu nadal zamyka podejście bez poprawy."), confirmLabel: t("Rozumiem — rozpoczynam"), danger: false })) return;
                         try { setStartingId(`class-${test.moduleId}`); setError(""); const attempt = await apiFetch(`/exams/class-tests/${test.moduleId}/start`, { method: "POST" }); navigate(`/exams/${attempt.id}`); }
                         catch (failure) { setError(errorMessage(failure)); }
                         finally { setStartingId(null); }
-                    }}>{test.status === "NOT_OPEN" ? t("Podgląd administratora") : test.status === "READY" ? t("Rozpocznij sprawdzian") : test.status === "IN_PROGRESS" ? t("Wróć do sprawdzianu") : t("Zobacz wynik")}</button>
+                    }}>{test.status === "COOLDOWN" ? t("Blokada 60 minut") : test.status === "RETRY_AVAILABLE" ? t("Ponów z nowym zestawem") : test.status === "NOT_OPEN" ? t("Podgląd administratora") : test.status === "READY" ? t("Rozpocznij sprawdzian") : test.status === "IN_PROGRESS" ? t("Wróć do sprawdzianu") : t("Zobacz wynik")}</button>
+                    {test.status === "COOLDOWN" && test.attemptId && <button type="button" className="ml-3 text-sm underline" onClick={() => navigate(`/exams/${test.attemptId}`)}>{t("Zobacz wynik")}</button>}
                 </article>)}</div>
             </section>}
 
@@ -202,7 +218,7 @@ function ExamsContent() {
                                 <span className="min-w-0 flex-1">
                                     <span className="block truncate font-semibold">{attempt.courseTitle}</span>
                                     <span className="mt-1 block text-sm text-slate-500">
-                                        {examLabel(attempt, t)} · {attempt.correctAnswers}/{attempt.totalQuestions}{" "}{t("poprawnych")}</span>
+                                        {examLabel(attempt, t)} · {attempt.correctAnswers}/{attempt.totalQuestions}{" "}{t("poprawnych")}{attempt.focusTerminated && ` · ${t("Przerwano po 3 opuszczeniach")}`}</span>
                                 </span>
                                 <strong className="text-2xl">{Math.round(attempt.percentage)}%</strong>
                             </button>

@@ -40,6 +40,17 @@ public class ExamController {
         return classTests.saveAnswers(publicId, request, authentication);
     }
 
+    @PostMapping("/{publicId}/focus-events")
+    public ExamAttemptDto focusEvent(@PathVariable String publicId,
+            @RequestBody com.twojlogin.lms.dto.ExamFocusRequest request, Authentication authentication) {
+        return classTests.focusEvent(publicId, request, authentication);
+    }
+
+    @GetMapping("/{publicId}/focus-events")
+    public ExamAttemptDto focusStatus(@PathVariable String publicId, Authentication authentication) {
+        return classTests.focusStatus(publicId, authentication);
+    }
+
     @PostMapping("/start")
     @ResponseStatus(HttpStatus.CREATED)
     public ExamAttemptDto start(

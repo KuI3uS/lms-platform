@@ -64,14 +64,15 @@ export default function QuestionTextImport({ moduleId, onImported, onBusy }) {
         <div><h2 className="flex items-center gap-3 text-2xl font-bold"><BsUpload aria-hidden="true" />{t("Import pytań TXT")}</h2>
             <p className="mt-2 text-sm leading-6 text-slate-300">{t("Wczytaj jeden plik, np. 200 pytań z odpowiedziami A–D. Najpierw sprawdzisz podgląd, potem zapiszesz całą pulę. Import nie nadpisuje istniejących pytań.")}</p></div>
         {settings?.classroomExam && <div className="space-y-3 rounded-xl border border-teal-500/60 bg-teal-950 p-4">
-            <p className="font-semibold">{t(settings.open ? "Sprawdzian udostępniony uczniom" : "Sprawdzian zamknięty — uczniowie nie mogą go jeszcze rozpocząć")}</p>
+            <p className="font-semibold">{t(settings.open ? "Sprawdzian udostępniony uczniom" : "Sprawdzian zamknięty — ukryty dla uczniów")}</p>
             <p className="text-sm">{t("Pula: {pool} · Pytania: {count} · Czas: {minutes} min", { pool: settings.poolSize, count: settings.questionCount, minutes: settings.durationMinutes })}</p>
             <button type="button" disabled={busy} className="rounded-lg border border-teal-300 px-4 py-2 font-semibold" onClick={async () => {
                 working(true); setError("");
                 try { setSettings(await apiFetch(`/questions/module/${moduleId}/import/availability`, { method: "PUT", body: JSON.stringify({ open: !settings.open }) })); }
                 catch (failure) { setError(failure.message); }
                 finally { working(false); }
-            }}>{t(settings.open ? "Zamknij nowe podejścia" : "Udostępnij sprawdzian uczniom")}</button>
+            }}>{t(settings.open ? "Zamknij sprawdzian" : "Udostępnij sprawdzian uczniom")}</button>
+            <p className="text-sm">{t("Zamknięcie ukrywa sprawdzian na liście uczniów i blokuje nowe podejścia. Rozpoczęte podejścia można dokończyć, a wyniki pozostają w historii.")}</p>
         </div>}
         <div className="flex flex-wrap gap-3">
             <button type="button" className="rounded-lg border border-slate-600 px-4 py-2 text-sm" onClick={downloadQuestionTemplate}><BsDownload className="mr-2 inline" aria-hidden="true" />{t("Pobierz wzór TXT")}</button>
@@ -87,6 +88,7 @@ export default function QuestionTextImport({ moduleId, onImported, onBusy }) {
         </div>}
         <p className="text-sm leading-6 text-slate-300">{t("W trybie sprawdzianu uczeń może poprawiać zaznaczenia do wysłania lub końca czasu. Potem widzi tylko wynik, bez klucza odpowiedzi i bez kolejnej próby. Użyj osobnego modułu na pulę sprawdzianu.")}</p>
         <p className="text-sm text-slate-300">{t("Nowy sprawdzian pozostaje zamknięty po imporcie. Udostępnisz go osobnym przyciskiem, kiedy klasa będzie gotowa.")}</p>
+        {classroomExam && <p className="text-sm leading-6 text-amber-200">{t("Zasada opuszczania ekranu: dwa ostrzeżenia, trzecie przerywa podejście i blokuje sprawdziany na 60 minut. Tylko tak przerwane podejście można ponowić po przerwie. To nie jest pełna blokada innych aplikacji.")}</p>}
         <button type="button" disabled={busy || !moduleId || !text.trim()} onClick={check} className="rounded-lg bg-teal-600 px-5 py-3 font-semibold text-white disabled:opacity-40">{busy ? t("Przetwarzanie…") : t("Sprawdź plik i pokaż podgląd")}</button>
         {error && <p role="alert" className="rounded-lg border border-red-400/40 bg-red-950 p-4 text-red-100">{t(error)}</p>}
         {success && <p role="status" className="rounded-lg border border-teal-500 bg-teal-950 p-4 text-teal-100"><BsCheckCircle className="mr-2 inline" />{success}</p>}

@@ -70,7 +70,7 @@ public class CourseModuleDeletionService {
         lessonRepository.deleteAll(lessons);
         lessonRepository.flush();
         submissionRepository.deleteByModuleId(moduleId);
-        examAttemptRepository.deleteByAssessmentModuleId(moduleId);
+        examAttemptRepository.deleteByAssessmentModuleIdOrArchivedAssessmentModuleId(moduleId, moduleId);
         examAttemptRepository.flush();
         questionRepository.deleteAll(questionRepository.findByModuleId(moduleId));
         moduleRepository.deleteById(moduleId);

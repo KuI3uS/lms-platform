@@ -8,7 +8,7 @@ import java.util.Map;
 @RestController
 public class HealthController {
 
-    private static final String VERSION = "2026.12.14-class-tests-txt";
+    private static final String VERSION = "2026.12.14-exam-focus-visibility";
 
     @GetMapping("/api/health")
     public Map<String, String> health() {

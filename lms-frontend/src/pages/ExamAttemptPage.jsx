@@ -10,6 +10,7 @@ import {
 } from "react-icons/bs";
 import { apiFetch } from "../api/api";
 import { useFeedback } from "../context/FeedbackContext";
+import { useExamFocusGuard } from "../components/useExamFocusGuard.js";
 
 function formatTime(seconds) {
     const safe = Math.max(0, seconds);
@@ -36,6 +37,15 @@ export default function ExamAttemptPage() {
     const saveQueueRef = useRef(Promise.resolve());
     const serverOffsetRef = useRef(0);
     const [saveState, setSaveState] = useState("saved");
+    const [acknowledgedWarnings, setAcknowledgedWarnings] = useState(0);
+    const onFocusClosed = useCallback(result => {
+        submittedRef.current = true;
+        setAttempt(result);
+    }, []);
+    const focus = useExamFocusGuard({ attemptId,
+        enabled: attempt?.examType === "CLASS_TEST" && attempt.status === "IN_PROGRESS",
+        initialCount: attempt?.tabSwitchCount || 0, limit: attempt?.focusLimit || 3, onClosed: onFocusClosed });
+    const focusBlocked = attempt?.examType === "CLASS_TEST" && focus.count >= (attempt.focusLimit || 3);
 
     const finishExam = useCallback(async () => {
         if (submittedRef.current) return;
@@ -107,13 +117,13 @@ export default function ExamAttemptPage() {
 
     useEffect(() => {
         const onVisibilityChange = () => {
-            if (document.hidden && attempt?.status === "IN_PROGRESS") {
+            if (document.hidden && attempt?.status === "IN_PROGRESS" && attempt.examType !== "CLASS_TEST") {
                 tabSwitchesRef.current += 1;
             }
         };
         document.addEventListener("visibilitychange", onVisibilityChange);
         return () => document.removeEventListener("visibilitychange", onVisibilityChange);
-    }, [attempt?.status]);
+    }, [attempt?.status, attempt?.examType]);
 
     const persistAnswers = useCallback((snapshot, revision) => {
         setSaveState("saving");
@@ -136,7 +146,7 @@ export default function ExamAttemptPage() {
     }, [attempt?.examType, attempt?.status, saveState, persistAnswers]);
 
     const selectAnswer = (questionId, answerId) => {
-        if (submittedRef.current || submitting || remaining <= 0) return;
+        if (submittedRef.current || submitting || remaining <= 0 || focusBlocked) return;
         const next = { ...answersRef.current, [questionId]: answerId };
         answersRef.current = next;
         setAnswers(next);
@@ -144,6 +154,7 @@ export default function ExamAttemptPage() {
     };
 
     const requestFinish = async () => {
+        if (focusBlocked) return;
         if (attempt.examType === "CLASS_TEST" && !await confirm({ title: t("Wyślij sprawdzian"),
             message: t("Po wysłaniu zobaczysz wynik. Nie będzie można zmienić odpowiedzi ani rozpocząć kolejnego podejścia."), confirmLabel: t("Wyślij sprawdzian") })) return;
         finishExam();
@@ -175,12 +186,17 @@ export default function ExamAttemptPage() {
                     {attempt.passed ? <BsTrophyFill /> : <BsCheckCircleFill />}
                 </div>
                 <p className="mt-8 text-sm font-black uppercase tracking-[0.3em] text-violet-300">
-                    {expired ? t("Czas minął") : t("Egzamin zakończony")}
+                    {attempt.focusTerminated ? t("Sprawdzian przerwany po 3 opuszczeniach ekranu") : expired ? t("Czas minął") : t("Egzamin zakończony")}
                 </p>
                 <h1 className="mt-3 text-4xl font-black sm:text-6xl">{attempt.courseTitle}</h1>
                 <p className="mt-7 text-7xl font-black">{Math.round(attempt.percentage)}%</p>
                 <p className="mt-3 text-lg text-slate-400">
                     {attempt.correctAnswers}{t(" z ")}{attempt.totalQuestions}{t(" poprawnych odpowiedzi")}</p>
+                {attempt.focusTerminated && <div role="alert" className="mt-6 rounded-xl border border-amber-500 bg-amber-950 p-5 text-amber-100">
+                    <p>{t("To podejście nie zostało zaliczone. Zachowano wynik zapisanych odpowiedzi i historię ostrzeżeń.")}</p>
+                    <p className="mt-2">{t("Ponowne podejście z nowym zestawem będzie dostępne od: {time}.", { time: new Date(attempt.blockedUntil).toLocaleString() })}</p>
+                    <p className="mt-2">{t("Blokada dotyczy sprawdzianów, nie zwykłych lekcji. Po jej zakończeniu wróć do listy sprawdzianów.")}</p>
+                </div>}
                 {attempt.examType !== "PRACTICE" && attempt.cefrLevel && (
                     <p className={`mx-auto mt-5 max-w-xl rounded-2xl px-5 py-4 font-bold ${attempt.passed ? "bg-emerald-500/10 text-emerald-200" : "bg-amber-500/10 text-amber-200"}`}>
                         {attempt.passed
@@ -208,6 +224,7 @@ export default function ExamAttemptPage() {
                 <div>
                     <p className="text-xs font-black uppercase tracking-widest text-violet-300">{t("Egzamin w toku")}</p>
                     <h1 className="mt-1 text-xl font-black sm:text-2xl">{attempt.courseTitle}</h1>
+                    {attempt.examType === "CLASS_TEST" && <p className="mt-2 text-sm font-bold text-amber-200">{t("Opuszczenia ekranu: {count}/{limit}", { count: focus.count, limit: attempt.focusLimit || 3 })}</p>}
                 </div>
                 <div className={`flex items-center gap-3 rounded-2xl px-5 py-3 text-xl font-black ${
                     remaining < 300 ? "bg-red-500/15 text-red-300" : "bg-violet-500/15 text-violet-200"
@@ -216,6 +233,15 @@ export default function ExamAttemptPage() {
                 </div>
             </header>
 
+            {attempt.examType === "CLASS_TEST" && focus.count > acknowledgedWarnings && !focusBlocked && <div className="fixed inset-0 z-[10070] grid place-items-center bg-black/80 p-4">
+                <section role="alertdialog" aria-modal="true" aria-labelledby="exam-focus-warning-title" aria-describedby="exam-focus-warning-body" className="w-full max-w-lg rounded-2xl border border-amber-400 bg-slate-950 p-7 text-slate-100" onKeyDown={event => { if (event.key === "Tab") event.preventDefault(); }}>
+                    <h2 id="exam-focus-warning-title" className="text-2xl font-bold text-amber-200">{t("Ostrzeżenie {count}/{limit}", { count: focus.count, limit: attempt.focusLimit || 3 })}</h2>
+                    <p id="exam-focus-warning-body" className="mt-4 leading-7">{t("Opuściłeś ekran sprawdzianu. Wróć do pracy tutaj — trzecie opuszczenie zakończy podejście.")}</p>
+                    <p className="mt-3 text-sm text-slate-300">{t("Wykrywana jest utrata widoczności lub aktywności okna. System nie wie, jaką stronę lub aplikację otwarto; to nie jest pełna blokada urządzenia.")}</p>
+                    <button type="button" autoFocus className="mt-6 rounded-xl bg-amber-300 px-5 py-3 font-bold text-slate-950" onClick={() => setAcknowledgedWarnings(focus.count)}>{t("Wracam do sprawdzianu")}</button>
+                </section>
+            </div>}
+
             {error && (
                 <div className="flex items-center gap-3 rounded-2xl border border-red-500/30 bg-red-500/10 p-4 text-red-200">
                     <BsExclamationTriangle /> {error}
@@ -223,8 +249,16 @@ export default function ExamAttemptPage() {
             )}
 
             {attempt.examType === "CLASS_TEST" && <div role="status" aria-live="polite" className={`rounded-xl border p-4 text-sm ${saveState === "error" ? "border-amber-400 bg-amber-950 text-amber-100" : "border-slate-600 bg-slate-900 text-slate-200"}`}>
+                <p className="mb-2 font-semibold">{t("Pozostań na ekranie sprawdzianu. Ostrzeżenia 1 i 2 pozwalają kontynuować; trzecie kończy podejście i blokuje sprawdziany na 60 minut.")}</p>
                 <p>{t("Możesz zmieniać zaznaczenia do wysłania lub końca czasu. Po zakończeniu zobaczysz wynik bez klucza odpowiedzi.")}</p>
                 <p className="mt-2 font-semibold">{t(saveState === "saving" ? "Zapisywanie odpowiedzi…" : saveState === "error" ? "Brak potwierdzenia zapisu. Sprawdź połączenie — ponawiam zapis." : "Odpowiedzi zapisane")}</p>
+            </div>}
+
+            {attempt.examType === "CLASS_TEST" && <div role={focus.count > 0 ? "alert" : "status"} className={`rounded-xl border p-5 ${focus.count > 0 ? "border-amber-400 bg-amber-950 text-amber-100" : "border-slate-600 bg-slate-900 text-slate-200"}`}>
+                <p className="font-bold">{t("Opuszczenia ekranu: {count}/{limit}", { count: focus.count, limit: attempt.focusLimit || 3 })}</p>
+                {focus.count > 0 && <p className="mt-2">{focusBlocked ? t("Trzecie opuszczenie. Kończę podejście i zapisuję blokadę na 60 minut.") : t("Opuściłeś ekran sprawdzianu. Wróć do pracy tutaj — trzecie opuszczenie zakończy podejście.")}</p>}
+                <p className="mt-2 text-sm">{t("Wykrywana jest utrata widoczności lub aktywności okna. System nie wie, jaką stronę lub aplikację otwarto; to nie jest pełna blokada urządzenia.")}</p>
+                {focus.failed && <p className="mt-2 font-semibold">{t("Brak potwierdzenia zapisu ostrzeżenia. Sprawdź połączenie — ponawiam zapis.")}</p>}
             </div>}
 
             <div className="space-y-5">
@@ -249,7 +283,7 @@ export default function ExamAttemptPage() {
                                             type="radio"
                                             name={`question-${question.id}`}
                                             checked={checked}
-                                            disabled={submitting || remaining <= 0}
+                                            disabled={submitting || remaining <= 0 || focusBlocked}
                                             onChange={() => selectAnswer(question.id, answer.id)}
                                             className="mt-1 accent-violet-500"
                                         />
@@ -268,7 +302,7 @@ export default function ExamAttemptPage() {
                     </p>
                     <button
                         type="button"
-                        disabled={submitting}
+                        disabled={submitting || focusBlocked}
                         onClick={requestFinish}
                         className="rounded-2xl bg-gradient-to-r from-violet-500 to-blue-600 px-7 py-3.5 font-black disabled:opacity-60"
                     >

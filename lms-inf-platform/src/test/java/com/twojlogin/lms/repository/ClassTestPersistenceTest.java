@@ -84,6 +84,41 @@ class ClassTestPersistenceTest {
         assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
                 () -> attempts.saveAndFlush(attempt(module.getId())));
     }
+    @Test void warningHistoryAndCooldownSurviveReloadAndRetakeDoesNotOverwriteHistory() {
+        StringBuilder text = new StringBuilder("DZIAŁ: Sieci\n");
+        for (int i = 1; i <= 20; i++) text.append("PYTANIE ").append(i)
+                .append("\nZadanie ").append(i).append("\nA. Tak\nB. Nie\nC. Trzecia\nD. Czwarta\nPOPRAWNA: A\n\n");
+        Request request = new Request(text.toString(), true, 5, 30, null);
+        var preview = imports.preview(module.getId(), request);
+        imports.save(module.getId(), new Request(request.text(), true, 5, 30, preview.previewToken()));
+        imports.availability(module.getId(), new Availability(true));
+        var first = tests.start(module.getId(), auth);
+        var event = new ExamFocusRequest(UUID.randomUUID().toString(), "HIDDEN");
+        tests.focusEvent(first.id(), event, auth);
+        entityManager.flush(); entityManager.clear();
+        tests.focusEvent(first.id(), event, auth);
+        assertEquals(1, tests.focusStatus(first.id(), auth).tabSwitchCount());
+        tests.focusEvent(first.id(), new ExamFocusRequest(UUID.randomUUID().toString(), "BLUR"), auth);
+        var closed = tests.focusEvent(first.id(), new ExamFocusRequest(UUID.randomUUID().toString(), "HIDDEN"), auth);
+        entityManager.flush(); entityManager.clear();
+        assertTrue(tests.getIfClassTest(first.id(), auth).orElseThrow().focusTerminated());
+        assertThrows(org.springframework.web.server.ResponseStatusException.class, () -> tests.start(module.getId(), auth));
+        var savedUser = users.findById(student.getId()).orElseThrow();
+        savedUser.setClassTestBlockedUntil(LocalDateTime.now(ZoneOffset.UTC).minusSeconds(1));
+        entityManager.flush(); entityManager.clear();
+        var retry = tests.start(module.getId(), auth);
+        entityManager.flush(); entityManager.clear();
+        assertNotEquals(first.id(), retry.id()); assertEquals(0, retry.tabSwitchCount());
+        assertEquals(2, attempts.count());
+        var old = attempts.findByPublicId(first.id()).orElseThrow();
+        assertEquals(3, old.getFocusEvents().size()); assertNull(old.getAssessmentModuleId());
+        assertEquals(module.getId(), old.getArchivedAssessmentModuleId());
+        assertEquals(closed.blockedUntil(), old.getFocusBlockedUntil().toInstant(ZoneOffset.UTC));
+        assertEquals(2, attempts.findQuestionSetHashes(module.getId()).size());
+        attempts.deleteByAssessmentModuleIdOrArchivedAssessmentModuleId(module.getId(), module.getId());
+        attempts.flush(); assertEquals(0, attempts.count());
+        assertEquals(0L, entityManager.createQuery("select count(e) from ExamFocusEvent e", Long.class).getSingleResult());
+    }
     ExamAttempt attempt(Long moduleId) {
         ExamAttempt attempt = new ExamAttempt(); attempt.setPublicId(UUID.randomUUID().toString());
         attempt.setUser(student); attempt.setCourse(module.getCourse()); attempt.setAssessmentModuleId(moduleId);

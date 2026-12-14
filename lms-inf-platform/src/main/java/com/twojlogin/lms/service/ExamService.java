@@ -265,7 +265,10 @@ public class ExamService {
                 attempt.getStartedAt(),
                 attempt.getExpiresAt(),
                 attempt.getSubmittedAt(),
-                questions
+                questions, List.of(), attempt.getAnswerRevision(), attempt.getExamType() == ExamType.CLASS_TEST ? java.time.Instant.now() : null,
+                attempt.getExamType() == ExamType.CLASS_TEST ? attempt.getExpiresAt().toInstant(java.time.ZoneOffset.UTC) : null, attempt.isFocusTerminated(),
+                attempt.getFocusBlockedUntil() == null ? null : attempt.getFocusBlockedUntil().toInstant(java.time.ZoneOffset.UTC),
+                attempt.getExamType() == ExamType.CLASS_TEST ? ClassTestService.FOCUS_LIMIT : 0
         );
     }
 
