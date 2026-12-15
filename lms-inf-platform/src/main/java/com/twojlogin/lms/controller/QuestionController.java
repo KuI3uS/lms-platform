@@ -68,6 +68,7 @@ public class QuestionController {
         accessService.requireModuleAccess(moduleId, authentication);
         boolean admin = accessService.isAdmin(accessService.currentUser(authentication));
         return questionRepository.findByModuleId(moduleId).stream()
+                .filter(question -> !question.isRetired())
                 .filter(question -> admin || !question.isExamOnly())
                 .map(QuestionDto::from)
                 .toList();

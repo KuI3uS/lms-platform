@@ -16,6 +16,10 @@ public interface ExamAttemptRepository extends JpaRepository<ExamAttempt, Long> 
     Optional<ExamAttempt> findForUpdate(@Param("id") String id);
 
     Optional<ExamAttempt> findByUserIdAndAssessmentModuleId(Long userId, Long moduleId);
+    long countByAssessmentModuleIdAndStatus(Long moduleId, ExamAttemptStatus status);
+
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = "user")
+    org.springframework.data.domain.Page<ExamAttempt> findByAssessmentModuleId(Long moduleId, org.springframework.data.domain.Pageable pageable);
 
     @Query("select a.questionSetHash from ExamAttempt a where (a.assessmentModuleId = :moduleId or a.archivedAssessmentModuleId = :moduleId) and a.questionSetHash is not null")
     List<String> findQuestionSetHashes(@Param("moduleId") Long moduleId);
@@ -28,6 +32,9 @@ public interface ExamAttemptRepository extends JpaRepository<ExamAttempt, Long> 
     List<ExamAttempt> findByUserIdAndExamTypeAndStatus(Long userId, com.twojlogin.lms.entity.ExamType type, ExamAttemptStatus status);
 
     Optional<ExamAttempt> findByPublicId(String publicId);
+
+    @Query("select a.user.id from ExamAttempt a where a.publicId = :id")
+    Optional<Long> findOwnerIdByPublicId(@Param("id") String id);
 
     List<ExamAttempt> findByUserIdOrderByStartedAtDesc(Long userId);
 

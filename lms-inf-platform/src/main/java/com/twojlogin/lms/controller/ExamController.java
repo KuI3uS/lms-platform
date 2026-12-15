@@ -68,6 +68,11 @@ public class ExamController {
         return classTests.getIfClassTest(publicId, authentication).orElseGet(() -> examService.get(publicId, authentication));
     }
 
+    @GetMapping("/{publicId}/review")
+    public com.twojlogin.lms.dto.ExamReviewDto review(@PathVariable String publicId, Authentication authentication) {
+        return classTests.review(publicId, authentication);
+    }
+
     @PostMapping("/{publicId}/submit")
     public ExamAttemptDto submit(
             @PathVariable String publicId,

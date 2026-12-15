@@ -26,16 +26,18 @@ public class QuestionImportService {
     public Settings settings(Long moduleId) {
         CourseModule module = modules.findById(moduleId).orElseThrow(() -> bad("Nie znaleziono modułu."));
         return new Settings(module.isSingleAttemptExam(), module.isExamOpen(), module.getExamQuestionCount(),
-                module.getExamDurationMinutes(), (int) questions.findByModuleId(moduleId).stream().filter(Question::isExamOnly).count());
+                module.getExamDurationMinutes(), (int) questions.findByModuleId(moduleId).stream().filter(q -> q.isExamOnly() && !q.isRetired()).count());
     }
 
     @Transactional
     public Settings availability(Long moduleId, Availability request) {
         CourseModule module = modules.findForExamUpdate(moduleId).orElseThrow(() -> bad("Nie znaleziono modułu."));
         if (request == null || !module.isSingleAttemptExam()) throw bad("Najpierw zaimportuj prywatną pulę sprawdzianu.");
-        int size = (int) questions.findByModuleId(moduleId).stream().filter(Question::isExamOnly).count();
+        int size = (int) questions.findByModuleId(moduleId).stream().filter(q -> q.isExamOnly() && !q.isRetired()).count();
         if (request.open() && size < module.getExamQuestionCount()) throw bad("Pula sprawdzianu ma za mało pytań.");
         module.setExamOpen(request.open());
+        // Reopening never keeps the key visible for the next group. Previously read answers cannot be "unseen".
+        if (request.open()) module.setExamReviewPublished(false);
         modules.save(module);
         return new Settings(true, module.isExamOpen(), module.getExamQuestionCount(), module.getExamDurationMinutes(), size);
     }
@@ -43,13 +45,13 @@ public class QuestionImportService {
     @Transactional(readOnly = true)
     public Preview preview(Long moduleId, Request request) {
         CourseModule module = modules.findById(moduleId).orElseThrow(() -> bad("Nie znaleziono modułu."));
-        return preview(module, request, questions.findByModuleId(moduleId));
+        return preview(module, request, questions.findByModuleId(moduleId).stream().filter(q -> !q.isRetired()).toList());
     }
 
     @Transactional
     public Result save(Long moduleId, Request request) {
         CourseModule module = modules.findForExamUpdate(moduleId).orElseThrow(() -> bad("Nie znaleziono modułu."));
-        List<Question> existing = questions.findByModuleId(moduleId);
+        List<Question> existing = questions.findByModuleId(moduleId).stream().filter(q -> !q.isRetired()).toList();
         Preview checked = preview(module, request, existing);
         if (!checked.errors().isEmpty()) throw bad(String.join(" ", checked.errors().subList(0, Math.min(5, checked.errors().size()))));
         if (request.previewToken() == null || !request.previewToken().equals(checked.previewToken()))

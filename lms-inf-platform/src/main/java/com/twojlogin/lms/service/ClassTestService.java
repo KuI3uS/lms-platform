@@ -23,11 +23,13 @@ public class ClassTestService {
     private final ExamAttemptRepository attempts;
     private final CourseAccessService access;
     private final UserRepository users;
+    private final ExamAttemptQuestionRepository attemptItems;
     private final SecureRandom random = new SecureRandom();
     public ClassTestService(CourseModuleRepository modules, QuestionRepository questions,
-                            ExamAttemptRepository attempts, CourseAccessService access, UserRepository users) {
+                            ExamAttemptRepository attempts, CourseAccessService access, UserRepository users, ExamAttemptQuestionRepository attemptItems) {
         this.modules = modules; this.questions = questions; this.attempts = attempts; this.access = access;
         this.users = users;
+        this.attemptItems = attemptItems;
     }
 
     @Transactional(readOnly = true)
@@ -79,7 +81,7 @@ public class ClassTestService {
             if (other.getStatus() == ExamAttemptStatus.IN_PROGRESS) throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Najpierw zakończ trwający sprawdzian. Nie można rozpoczynać kilku sprawdzianów jednocześnie.");
         }
-        List<Question> pool = questions.findByModuleId(moduleId).stream().filter(Question::isExamOnly).toList();
+        List<Question> pool = questions.findByModuleId(moduleId).stream().filter(q -> q.isExamOnly() && !q.isRetired()).toList();
         int count = module.getExamQuestionCount();
         if (pool.size() < count) throw bad("Pula sprawdzianu ma za mało pytań. Administrator musi ją uzupełnić.");
         Set<String> used = new HashSet<>(attempts.findQuestionSetHashes(moduleId));
@@ -222,6 +224,141 @@ public class ClassTestService {
         return dto(attempt, false);
     }
 
+    @Transactional(readOnly = true)
+    public ClassTestAdminDto.Page adminAttempts(Long moduleId, int page, Authentication authentication) {
+        requireAdmin(authentication);
+        if (page < 0 || page > 100_000) throw bad("Nieprawidłowa strona listy podejść.");
+        CourseModule module = modules.findById(moduleId).orElseThrow(() -> bad("Nie znaleziono sprawdzianu."));
+        if (!module.isSingleAttemptExam()) throw bad("Ten moduł nie jest sprawdzianem.");
+        var result = attempts.findByAssessmentModuleId(moduleId, org.springframework.data.domain.PageRequest.of(
+                page, 50, org.springframework.data.domain.Sort.by("startedAt").descending().and(org.springframework.data.domain.Sort.by("id").descending())));
+        var rows = result.getContent().stream().map(attempt -> {
+            User student = attempt.getUser();
+            String name = ((student.getFirstName() == null ? "" : student.getFirstName()) + " "
+                    + (student.getLastName() == null ? "" : student.getLastName())).trim();
+            return new ClassTestAdminDto.Row(attempt.getPublicId(), student.getId(), name, student.getEmail(),
+                    attempt.getStatus(), attempt.getCorrectAnswers(), attempt.getTotalQuestions(),
+                    attempt.getTabSwitchCount(), attempt.isFocusTerminated(),
+                    attempt.getStatus() == ExamAttemptStatus.IN_PROGRESS ? null : scoreConsistent(attempt), recomputedCorrect(attempt));
+        }).toList();
+        return new ClassTestAdminDto.Page(rows, result.getTotalElements(), result.hasNext() ? page + 1 : null);
+    }
+
+    @Transactional
+    public ClassTestAdminDto.ResetResult adminReset(Long moduleId, String publicId,
+            ClassTestAdminDto.ResetRequest request, Authentication authentication) {
+        User administrator = requireAdmin(authentication);
+        String reason = request == null || request.reason() == null ? "" : request.reason().trim();
+        if (reason.length() < 5 || reason.length() > 500) throw bad("Podaj powód resetu: od 5 do 500 znaków.");
+        Long studentId = attempts.findOwnerIdByPublicId(publicId).orElseThrow(() -> bad("Nie znaleziono podejścia."));
+        User student = users.findByIdForUpdate(studentId).orElseThrow();
+        modules.findForExamUpdate(moduleId).orElseThrow(() -> bad("Nie znaleziono sprawdzianu."));
+        ExamAttempt attempt = attempts.findForUpdate(publicId).orElseThrow();
+        if (attempt.getExamType() != ExamType.CLASS_TEST || !(moduleId.equals(attempt.getAssessmentModuleId())
+                || moduleId.equals(attempt.getArchivedAssessmentModuleId()))) throw bad("Podejście nie należy do wybranego sprawdzianu.");
+        if (attempt.getAdminResetAt() != null) return new ClassTestAdminDto.ResetResult(true, publicId);
+        if (!moduleId.equals(attempt.getAssessmentModuleId())) throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "Uczeń ma już nowsze podejście. Odśwież listę przed resetem.");
+        expire(attempt);
+        attempt.setAdminResetAt(utcNow()); attempt.setAdminResetByUserId(administrator.getId()); attempt.setAdminResetReason(reason);
+        if (attempt.getStatus() == ExamAttemptStatus.IN_PROGRESS) finish(attempt, false);
+        attempt.setArchivedAssessmentModuleId(moduleId); attempt.setAssessmentModuleId(null);
+        student.setClassTestBlockedUntil(null); users.save(student);
+        attempts.saveAndFlush(attempt);
+        // Keep the teacher's availability setting unchanged. No exam is opened for the class here.
+        return new ClassTestAdminDto.ResetResult(true, publicId);
+    }
+
+    @Transactional(readOnly = true)
+    public ClassTestAdminDto.ReviewSettings reviewSettings(Long moduleId, Authentication authentication) {
+        requireAdmin(authentication);
+        CourseModule module = modules.findById(moduleId).orElseThrow(() -> bad("Nie znaleziono sprawdzianu."));
+        return reviewSettings(module);
+    }
+
+    @Transactional
+    public ClassTestAdminDto.ReviewSettings publishReview(Long moduleId, ClassTestAdminDto.ReviewRequest request, Authentication authentication) {
+        requireAdmin(authentication);
+        CourseModule module = modules.findForExamUpdate(moduleId).orElseThrow(() -> bad("Nie znaleziono sprawdzianu."));
+        if (!module.isSingleAttemptExam() || request == null) throw bad("Wybierz sprawdzian.");
+        var current = reviewSettings(module);
+        if (request.published() && (current.examOpen() || current.activeAttempts() > 0)) throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "Najpierw zamknij sprawdzian i poczekaj na zakończenie wszystkich rozpoczętych podejść. Nie można ujawnić odpowiedzi podczas pisania.");
+        module.setExamReviewPublished(request.published()); modules.save(module);
+        return reviewSettings(module);
+    }
+
+    private ClassTestAdminDto.ReviewSettings reviewSettings(CourseModule module) {
+        var pool = questions.findByModuleId(module.getId()).stream().filter(q -> !q.isRetired()).toList();
+        return new ClassTestAdminDto.ReviewSettings(module.isExamReviewPublished(), module.isExamOpen(),
+                attempts.countByAssessmentModuleIdAndStatus(module.getId(), ExamAttemptStatus.IN_PROGRESS), pool.size(), poolToken(pool));
+    }
+
+    @Transactional
+    public ClassTestAdminDto.ClearResult clearPool(Long moduleId, ClassTestAdminDto.ClearRequest request, Authentication authentication) {
+        requireAdmin(authentication);
+        CourseModule module = modules.findForExamUpdate(moduleId).orElseThrow(() -> bad("Nie znaleziono sprawdzianu."));
+        if (!module.isSingleAttemptExam() || request == null || !"USUŃ".equals(request.confirmation()))
+            throw bad("Potwierdź usunięcie puli, wpisując USUŃ.");
+        if (module.isExamOpen() || attempts.countByAssessmentModuleIdAndStatus(moduleId, ExamAttemptStatus.IN_PROGRESS) > 0)
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Najpierw zamknij sprawdzian i poczekaj na zakończenie rozpoczętych podejść.");
+        var pool = questions.findByModuleId(moduleId).stream().filter(q -> !q.isRetired()).toList();
+        if (!poolToken(pool).equals(request.poolToken())) throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "Pula pytań zmieniła się. Odśwież podgląd przed usunięciem.");
+        Set<Long> used = new HashSet<>(attemptItems.findUsedQuestionIdsByModuleId(moduleId));
+        var archived = pool.stream().filter(q -> used.contains(q.getId())).toList();
+        var removed = pool.stream().filter(q -> !used.contains(q.getId())).toList();
+        archived.forEach(q -> q.setRetired(true));
+        questions.saveAll(archived); questions.deleteAll(removed); questions.flush();
+        return new ClassTestAdminDto.ClearResult(pool.size(), removed.size(), archived.size());
+    }
+
+    private static String poolToken(List<Question> pool) {
+        return QuestionImportService.digest(pool.stream().map(Question::getId).sorted().map(String::valueOf).collect(Collectors.joining(",")));
+    }
+
+    @Transactional
+    public ExamReviewDto review(String publicId, Authentication authentication) {
+        ExamAttempt attempt = owned(publicId, authentication, true);
+        if (attempt.getExamType() != ExamType.CLASS_TEST) throw bad("Podgląd błędów dotyczy sprawdzianu.");
+        expire(attempt);
+        if (attempt.getStatus() == ExamAttemptStatus.IN_PROGRESS) return new ExamReviewDto(false, 0, attempt.getTotalQuestions(), 0, List.of());
+        Long moduleId = attempt.getAssessmentModuleId() == null ? attempt.getArchivedAssessmentModuleId() : attempt.getAssessmentModuleId();
+        boolean admin = access.isAdmin(access.currentUser(authentication));
+        boolean released = moduleId != null && modules.findById(moduleId)
+                .map(module -> module.isExamReviewPublished() && !module.isExamOpen()).orElse(false);
+        if (!admin && !released) return new ExamReviewDto(false, attempt.getCorrectAnswers(), attempt.getTotalQuestions(), 0, List.of());
+        List<ExamReviewDto.Mistake> mistakes = attempt.getQuestions().stream()
+                .filter(item -> !answerCorrect(item)).map(item -> {
+                    var question = item.getQuestion();
+                    String selected = question.getAnswers().stream().filter(a -> a.getId().equals(item.getSelectedAnswerId()))
+                            .map(Answer::getContent).findFirst().orElse(null);
+                    return new ExamReviewDto.Mistake(item.getPosition(), question.getContent(), selected,
+                            question.getAnswers().stream().filter(Answer::isCorrect).map(Answer::getContent).toList(), item.getSelectedAnswerId() == null);
+                }).toList();
+        int unanswered = (int) attempt.getQuestions().stream().filter(item -> item.getSelectedAnswerId() == null).count();
+        return new ExamReviewDto(true, attempt.getCorrectAnswers(), attempt.getTotalQuestions(), unanswered, mistakes);
+    }
+
+    private static boolean answerCorrect(ExamAttemptQuestion item) {
+        return item.getQuestion().getAnswers().stream().anyMatch(a -> a.getId().equals(item.getSelectedAnswerId()) && a.isCorrect());
+    }
+    private static int recomputedCorrect(ExamAttempt attempt) { return (int) attempt.getQuestions().stream().filter(ClassTestService::answerCorrect).count(); }
+    private static boolean scoreConsistent(ExamAttempt attempt) {
+        int correct = recomputedCorrect(attempt);
+        if (attempt.getTotalQuestions() <= 0 || attempt.getTotalQuestions() != attempt.getQuestions().size()) return false;
+        double percentage = Math.round(correct * 1000.0 / attempt.getTotalQuestions()) / 10.0;
+        return correct == attempt.getCorrectAnswers() && Math.abs(percentage - attempt.getPercentage()) < 0.001
+                && attempt.getQuestions().stream().allMatch(item -> item.isAnsweredCorrectly() == answerCorrect(item)
+                && item.getQuestion().getAnswers().stream().filter(Answer::isCorrect).count() == 1);
+    }
+
+    private User requireAdmin(Authentication authentication) {
+        User user = access.currentUser(authentication);
+        if (!access.isAdmin(user)) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Reset jest dostępny tylko administratorowi.");
+        return user;
+    }
+
     @Transactional
     public void closeExpired(String publicId) {
         attempts.findForUpdate(publicId).filter(a -> a.getExamType() == ExamType.CLASS_TEST).ifPresent(this::expire);
@@ -242,7 +379,7 @@ public class ClassTestService {
         attempt.setCorrectAnswers(correct);
         double percentage = correct * 100.0 / attempt.getTotalQuestions();
         attempt.setPercentage(Math.round(percentage * 10) / 10.0);
-        attempt.setPassed(!attempt.isFocusTerminated() && percentage >= 50);
+        attempt.setPassed(!attempt.isFocusTerminated() && attempt.getAdminResetAt() == null && percentage >= 50);
         attempt.setStatus(timedOut ? ExamAttemptStatus.EXPIRED : ExamAttemptStatus.SUBMITTED);
         attempt.setSubmittedAt(timedOut ? attempt.getExpiresAt() : utcNow());
         attempts.save(attempt);
@@ -274,7 +411,7 @@ public class ClassTestService {
                 open ? 0 : attempt.getCorrectAnswers(), open ? 0 : attempt.getPercentage(), !open && attempt.isPassed(),
                 attempt.getTabSwitchCount(), attempt.getStartedAt(), attempt.getExpiresAt(), attempt.getSubmittedAt(),
                 items, saved, attempt.getAnswerRevision(), Instant.now(), attempt.getExpiresAt().toInstant(ZoneOffset.UTC),
-                attempt.isFocusTerminated(), toInstant(attempt.getFocusBlockedUntil()), FOCUS_LIMIT);
+                attempt.isFocusTerminated(), toInstant(attempt.getFocusBlockedUntil()), FOCUS_LIMIT, attempt.getAdminResetAt() != null);
     }
     private User lockedUser(Authentication authentication) {
         User user = access.currentUser(authentication);

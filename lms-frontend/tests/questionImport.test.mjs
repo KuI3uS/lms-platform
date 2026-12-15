@@ -26,8 +26,10 @@ test("new import and assessment copy has complete EN/ES translations with matchi
             assert.deepEqual(params(source), params(translations[language]), source);
         }
     }
-    const importer = readFileSync(new URL("../src/components/QuestionTextImport.jsx", import.meta.url), "utf8");
-    for (const [, source] of importer.matchAll(/\bt\("([^"\n]+)"/g)) assert.ok(UI_MESSAGES[source], source);
+    for (const file of ["QuestionTextImport.jsx", "ClassTestAttemptAdmin.jsx", "ExamMistakeReview.jsx"]) {
+        const importer = readFileSync(new URL(`../src/components/${file}`, import.meta.url), "utf8");
+        for (const [, source] of importer.matchAll(/\bt\("([^"\n]+)"/g)) assert.ok(UI_MESSAGES[source], source);
+    }
 });
 
 test("student page uses server-restored answers, an authoritative deadline and final confirmation", () => {

@@ -11,6 +11,7 @@ import {
 import { apiFetch } from "../api/api";
 import { useFeedback } from "../context/FeedbackContext";
 import { useExamFocusGuard } from "../components/useExamFocusGuard.js";
+import ExamMistakeReview from "../components/ExamMistakeReview";
 
 function formatTime(seconds) {
     const safe = Math.max(0, seconds);
@@ -186,13 +187,14 @@ export default function ExamAttemptPage() {
                     {attempt.passed ? <BsTrophyFill /> : <BsCheckCircleFill />}
                 </div>
                 <p className="mt-8 text-sm font-black uppercase tracking-[0.3em] text-violet-300">
-                    {attempt.focusTerminated ? t("Sprawdzian przerwany po 3 opuszczeniach ekranu") : expired ? t("Czas minął") : t("Egzamin zakończony")}
+                    {attempt.adminReset ? t("Podejście zresetowane przez administratora") : attempt.focusTerminated ? t("Sprawdzian przerwany po 3 opuszczeniach ekranu") : expired ? t("Czas minął") : t("Egzamin zakończony")}
                 </p>
                 <h1 className="mt-3 text-4xl font-black sm:text-6xl">{attempt.courseTitle}</h1>
                 <p className="mt-7 text-7xl font-black">{Math.round(attempt.percentage)}%</p>
                 <p className="mt-3 text-lg text-slate-400">
                     {attempt.correctAnswers}{t(" z ")}{attempt.totalQuestions}{t(" poprawnych odpowiedzi")}</p>
-                {attempt.focusTerminated && <div role="alert" className="mt-6 rounded-xl border border-amber-500 bg-amber-950 p-5 text-amber-100">
+                {attempt.adminReset && <p role="status" className="mt-6 rounded-xl border border-teal-500 bg-teal-950 p-5 text-teal-100">{t("Administrator odblokował nową próbę. Wróć do listy i rozpocznij sprawdzian ponownie, jeśli jest udostępniony. Poprzedni wynik pozostaje w historii.")}</p>}
+                {!attempt.adminReset && attempt.focusTerminated && <div role="alert" className="mt-6 rounded-xl border border-amber-500 bg-amber-950 p-5 text-amber-100">
                     <p>{t("To podejście nie zostało zaliczone. Zachowano wynik zapisanych odpowiedzi i historię ostrzeżeń.")}</p>
                     <p className="mt-2">{t("Ponowne podejście z nowym zestawem będzie dostępne od: {time}.", { time: new Date(attempt.blockedUntil).toLocaleString() })}</p>
                     <p className="mt-2">{t("Blokada dotyczy sprawdzianów, nie zwykłych lekcji. Po jej zakończeniu wróć do listy sprawdzianów.")}</p>
@@ -214,6 +216,7 @@ export default function ExamAttemptPage() {
                     className="mt-9 inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-violet-500 to-blue-600 px-6 py-4 font-black"
                 >
                     <BsArrowLeft />{t(" Wróć do egzaminów")}</button>
+                {attempt.examType === "CLASS_TEST" && <ExamMistakeReview key={attempt.id} attemptId={attempt.id} />}
             </div>
         );
     }

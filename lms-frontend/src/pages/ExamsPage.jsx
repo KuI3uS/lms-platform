@@ -218,7 +218,7 @@ function ExamsContent() {
                                 <span className="min-w-0 flex-1">
                                     <span className="block truncate font-semibold">{attempt.courseTitle}</span>
                                     <span className="mt-1 block text-sm text-slate-500">
-                                        {examLabel(attempt, t)} · {attempt.correctAnswers}/{attempt.totalQuestions}{" "}{t("poprawnych")}{attempt.focusTerminated && ` · ${t("Przerwano po 3 opuszczeniach")}`}</span>
+                                        {examLabel(attempt, t)} · {attempt.correctAnswers}/{attempt.totalQuestions}{" "}{t("poprawnych")}{attempt.adminReset ? ` · ${t("Reset administratora")}` : attempt.focusTerminated && ` · ${t("Przerwano po 3 opuszczeniach")}`}</span>
                                 </span>
                                 <strong className="text-2xl">{Math.round(attempt.percentage)}%</strong>
                             </button>

@@ -20,7 +20,8 @@ class ClassTestServiceTest {
     ExamAttemptRepository attempts = mock(ExamAttemptRepository.class);
     CourseAccessService access = mock(CourseAccessService.class);
     UserRepository users = mock(UserRepository.class);
-    ClassTestService service = new ClassTestService(modules, questions, attempts, access, users);
+    ExamAttemptQuestionRepository attemptItems = mock(ExamAttemptQuestionRepository.class);
+    ClassTestService service = new ClassTestService(modules, questions, attempts, access, users, attemptItems);
     Authentication auth = mock(Authentication.class);
     CourseModule module;
     User user;
@@ -32,8 +33,12 @@ class ClassTestServiceTest {
         module.setSingleAttemptExam(true); module.setExamQuestionCount(50); module.setExamDurationMinutes(30);
         module.setExamOpen(true);
         when(access.currentUser(auth)).thenAnswer(call -> user);
-        when(users.findByIdForUpdate(any())).thenAnswer(call -> Optional.of(user));
+        when(users.findByIdForUpdate(any())).thenAnswer(call -> stored.stream().map(ExamAttempt::getUser)
+                .filter(student -> student.getId().equals(call.getArgument(0))).findFirst().or(() -> Optional.of(user)));
+        when(attempts.findOwnerIdByPublicId(any())).thenAnswer(call -> stored.stream()
+                .filter(a -> a.getPublicId().equals(call.getArgument(0))).map(a -> a.getUser().getId()).findFirst());
         when(modules.findForExamUpdate(9L)).thenReturn(Optional.of(module));
+        when(modules.findById(9L)).thenReturn(Optional.of(module));
         List<Question> pool = LongStream.rangeClosed(1, 200).mapToObj(this::question).toList();
         when(questions.findByModuleId(9L)).thenReturn(pool);
         when(attempts.findByUserIdAndAssessmentModuleId(any(), any())).thenAnswer(call -> stored.stream().filter(a -> a.getUser().getId().equals(call.getArgument(0)) && Objects.equals(a.getAssessmentModuleId(), call.getArgument(1))).findFirst());
@@ -208,5 +213,111 @@ class ClassTestServiceTest {
         assertEquals("COOLDOWN", summary.status()); assertNotNull(summary.blockedUntil());
         user.setClassTestBlockedUntil(LocalDateTime.now(ZoneOffset.UTC).minusSeconds(1));
         assertEquals("RETRY_AVAILABLE", service.available(auth, "pl").get(0).status());
+    }
+    @Test void administratorCanResetOneStudentWithoutDeletingHistoryOrOpeningTheTest() {
+        var first = service.start(9L, auth);
+        var original = stored.get(0); User student = user;
+        service.saveAnswers(first.id(), new ExamSaveRequest(List.of(correct(original.getQuestions().get(0))), 1), auth);
+        student.setClassTestBlockedUntil(LocalDateTime.now(ZoneOffset.UTC).plusMinutes(60));
+        module.setExamOpen(false);
+        user = new User(); user.setId(99L); user.setRole(Role.ADMIN); when(access.isAdmin(user)).thenReturn(true);
+        var request = new ClassTestAdminDto.ResetRequest("Awaria połączenia podczas testu");
+        assertTrue(service.adminReset(9L, first.id(), request, auth).reset());
+        assertEquals(1, stored.size()); assertEquals(1, original.getCorrectAnswers());
+        assertEquals(ExamAttemptStatus.SUBMITTED, original.getStatus()); assertFalse(original.isPassed());
+        assertNotNull(original.getAdminResetAt()); assertEquals(99L, original.getAdminResetByUserId());
+        assertEquals(request.reason(), original.getAdminResetReason()); assertNull(student.getClassTestBlockedUntil());
+        assertNull(original.getAssessmentModuleId()); assertEquals(9L, original.getArchivedAssessmentModuleId());
+        assertFalse(module.isExamOpen());
+        var resetAt = original.getAdminResetAt();
+        service.adminReset(9L, first.id(), request, auth); assertEquals(resetAt, original.getAdminResetAt());
+        user = student; module.setExamOpen(true);
+        var retry = service.start(9L, auth);
+        assertNotEquals(first.id(), retry.id()); assertEquals(2, stored.size());
+        assertTrue(service.getIfClassTest(first.id(), auth).orElseThrow().adminReset());
+    }
+    @Test void studentCannotResetAttemptsOrReadOtherStudentsAndAdminMustSupplyAReason() {
+        var first = service.start(9L, auth);
+        assertThrows(ResponseStatusException.class, () -> service.adminReset(9L, first.id(), new ClassTestAdminDto.ResetRequest("Awaria sieci"), auth));
+        assertThrows(ResponseStatusException.class, () -> service.adminAttempts(9L, 0, auth));
+        user = new User(); user.setId(99L); user.setRole(Role.ADMIN); when(access.isAdmin(user)).thenReturn(true);
+        assertThrows(ResponseStatusException.class, () -> service.adminReset(9L, first.id(), new ClassTestAdminDto.ResetRequest(""), auth));
+        assertNull(stored.get(0).getAdminResetAt());
+    }
+    @Test void staleResetDoesNotTouchANewerAttemptOrItsCooldown() {
+        var first = service.start(9L, auth);
+        service.focusEvent(first.id(), departure(), auth); service.focusEvent(first.id(), departure(), auth); service.focusEvent(first.id(), departure(), auth);
+        user.setClassTestBlockedUntil(LocalDateTime.now(ZoneOffset.UTC).minusSeconds(1));
+        service.start(9L, auth); User student = user;
+        var blockedUntil = LocalDateTime.now(ZoneOffset.UTC).plusMinutes(30); student.setClassTestBlockedUntil(blockedUntil);
+        user = new User(); user.setId(99L); user.setRole(Role.ADMIN); when(access.isAdmin(user)).thenReturn(true);
+        assertThrows(ResponseStatusException.class, () -> service.adminReset(9L, first.id(), new ClassTestAdminDto.ResetRequest("Awaria sieci"), auth));
+        assertEquals(blockedUntil, student.getClassTestBlockedUntil()); assertEquals(9L, stored.get(1).getAssessmentModuleId());
+    }
+    @Test void everyPossibleScoreFromZeroToFiftyIsCalculatedWithoutAnyMinimumPercentage() {
+        for (int expected = 0; expected <= 50; expected++) {
+            stored.clear();
+            var first = service.start(9L, auth);
+            var items = stored.get(0).getQuestions();
+            List<ExamAnswerRequest> submitted = new ArrayList<>();
+            for (int index = 0; index < items.size(); index++) {
+                var correct = correct(items.get(index));
+                submitted.add(index < expected ? correct : new ExamAnswerRequest(correct.questionId(), correct.answerId() + 1));
+            }
+            var result = service.submitIfClassTest(first.id(), new ExamSubmitRequest(submitted, 0, 1L), auth).orElseThrow();
+            assertEquals(expected, result.correctAnswers(), "correct=" + expected);
+            assertEquals(expected * 2.0, result.percentage(), "percentage for " + expected);
+            assertEquals(expected >= 25, result.passed(), "threshold for " + expected);
+        }
+    }
+    @Test void shuffledAnswerPositionsDoNotChangeTheScoreAndUnansweredQuestionsEarnNoPoints() {
+        var first = service.start(9L, auth);
+        var choices = first.questions().stream().map(q -> new ExamAnswerRequest(q.id(), q.answers().get(0).id())).toList();
+        long expected = choices.stream().filter(a -> a.answerId() == a.questionId() * 10 + 1).count();
+        var result = service.submitIfClassTest(first.id(), new ExamSubmitRequest(choices, 0, 1L), auth).orElseThrow();
+        assertEquals(expected, result.correctAnswers()); assertEquals(expected * 2.0, result.percentage());
+        stored.clear(); first = service.start(9L, auth);
+        result = service.submitIfClassTest(first.id(), new ExamSubmitRequest(List.of(), 0, 1L), auth).orElseThrow();
+        assertEquals(0, result.percentage()); assertFalse(result.passed());
+    }
+    @Test void answerReviewIsPrivateAndWithheldUntilTheAdministratorReleasesIt() {
+        var first = service.start(9L, auth);
+        assertFalse(service.review(first.id(), auth).published());
+        var correct = correct(stored.get(0).getQuestions().get(0));
+        service.submitIfClassTest(first.id(), new ExamSubmitRequest(List.of(correct), 0, 1L), auth);
+        assertFalse(service.review(first.id(), auth).published());
+        assertTrue(service.review(first.id(), auth).mistakes().isEmpty());
+        module.setExamReviewPublished(true); module.setExamOpen(false);
+        var review = service.review(first.id(), auth);
+        assertTrue(review.published()); assertEquals(49, review.mistakes().size()); assertEquals(49, review.unanswered());
+        assertEquals(1, review.correctAnswers()); assertTrue(review.mistakes().get(0).unanswered());
+        assertEquals(List.of("Opcja 1"), review.mistakes().get(0).correctAnswers());
+        user = new User(); user.setId(2L);
+        assertThrows(ResponseStatusException.class, () -> service.review(first.id(), auth));
+    }
+    @Test void reviewCannotBePublishedWhileOpenOrWhileAnotherStudentIsStillWriting() {
+        user.setRole(Role.ADMIN); when(access.isAdmin(user)).thenReturn(true);
+        assertThrows(ResponseStatusException.class, () -> service.publishReview(9L, new ClassTestAdminDto.ReviewRequest(true), auth));
+        module.setExamOpen(false);
+        when(attempts.countByAssessmentModuleIdAndStatus(9L, ExamAttemptStatus.IN_PROGRESS)).thenReturn(1L);
+        assertThrows(ResponseStatusException.class, () -> service.publishReview(9L, new ClassTestAdminDto.ReviewRequest(true), auth));
+        when(attempts.countByAssessmentModuleIdAndStatus(9L, ExamAttemptStatus.IN_PROGRESS)).thenReturn(0L);
+        assertTrue(service.publishReview(9L, new ClassTestAdminDto.ReviewRequest(true), auth).published());
+        assertFalse(service.publishReview(9L, new ClassTestAdminDto.ReviewRequest(false), auth).published());
+    }
+    @Test void clearingPoolRequiresConfirmationClosedTestAndUnchangedPreviewAndPreservesUsedQuestions() {
+        var first = service.start(9L, auth);
+        service.submitIfClassTest(first.id(), new ExamSubmitRequest(List.of(), 0, 1L), auth);
+        user.setRole(Role.ADMIN); when(access.isAdmin(user)).thenReturn(true);
+        var token = service.reviewSettings(9L, auth).poolToken();
+        assertThrows(ResponseStatusException.class, () -> service.clearPool(9L, new ClassTestAdminDto.ClearRequest("USUŃ", token), auth));
+        module.setExamOpen(false);
+        assertThrows(ResponseStatusException.class, () -> service.clearPool(9L, new ClassTestAdminDto.ClearRequest("", token), auth));
+        assertThrows(ResponseStatusException.class, () -> service.clearPool(9L, new ClassTestAdminDto.ClearRequest("USUŃ", "stale"), auth));
+        when(attemptItems.findUsedQuestionIdsByModuleId(9L)).thenReturn(stored.get(0).getQuestions().stream().map(q -> q.getQuestion().getId()).toList());
+        var result = service.clearPool(9L, new ClassTestAdminDto.ClearRequest("USUŃ", token), auth);
+        assertEquals(200, result.removedFromPool()); assertEquals(50, result.archived()); assertEquals(150, result.deleted());
+        assertTrue(stored.get(0).getQuestions().stream().allMatch(q -> q.getQuestion().isRetired()));
+        assertEquals(1, stored.size()); assertEquals(0, stored.get(0).getCorrectAnswers());
     }
 }

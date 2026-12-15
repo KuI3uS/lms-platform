@@ -20,6 +20,10 @@ public class Question {
 
     @Column(nullable = false, columnDefinition = "boolean default false")
     private boolean examOnly;
+    @Column(nullable = false, columnDefinition = "boolean default false")
+    private boolean retired;
+    public boolean isRetired() { return retired; }
+    public void setRetired(boolean value) { retired = value; }
 
     public String getSubject() { return subject; }
     public void setSubject(String subject) { this.subject = subject; }

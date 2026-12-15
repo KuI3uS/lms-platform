@@ -48,6 +48,16 @@ public class ExamAttempt {
     @Column(nullable = false, columnDefinition = "boolean default false")
     private boolean focusTerminated;
     private LocalDateTime focusBlockedUntil;
+    private LocalDateTime adminResetAt;
+    private Long adminResetByUserId;
+    @Column(length = 500)
+    private String adminResetReason;
+    public LocalDateTime getAdminResetAt() { return adminResetAt; }
+    public void setAdminResetAt(LocalDateTime value) { adminResetAt = value; }
+    public Long getAdminResetByUserId() { return adminResetByUserId; }
+    public void setAdminResetByUserId(Long value) { adminResetByUserId = value; }
+    public String getAdminResetReason() { return adminResetReason; }
+    public void setAdminResetReason(String value) { adminResetReason = value; }
     @OneToMany(mappedBy = "attempt", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<ExamFocusEvent> focusEvents = new ArrayList<>();
 

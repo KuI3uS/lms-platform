@@ -28,7 +28,8 @@ public record ExamAttemptDto(
         java.time.Instant deadline,
         boolean focusTerminated,
         java.time.Instant blockedUntil,
-        int focusLimit
+        int focusLimit,
+        boolean adminReset
 ) {
     public ExamAttemptDto(String id, Long courseId, String courseTitle,
             com.twojlogin.lms.entity.ExamType examType, String cefrLevel, ExamAttemptStatus status,
@@ -37,6 +38,6 @@ public record ExamAttemptDto(
             List<QuestionDto> questions) {
         this(id, courseId, courseTitle, examType, cefrLevel, status, durationMinutes, totalQuestions,
                 correctAnswers, percentage, passed, tabSwitchCount, startedAt, expiresAt, submittedAt,
-                questions, List.of(), 0, null, null, false, null, 0);
+                questions, List.of(), 0, null, null, false, null, 0, false);
     }
 }

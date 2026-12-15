@@ -24,6 +24,10 @@ public class CourseModule {
     private boolean singleAttemptExam;
     @Column(nullable = false, columnDefinition = "boolean default false")
     private boolean examOpen;
+    @Column(nullable = false, columnDefinition = "boolean default false")
+    private boolean examReviewPublished;
+    public boolean isExamReviewPublished() { return examReviewPublished; }
+    public void setExamReviewPublished(boolean value) { examReviewPublished = value; }
     private Integer examQuestionCount;
     private Integer examDurationMinutes;
 

@@ -4,6 +4,7 @@ import { apiFetch } from "../api/api";
 import { useLocale } from "../context/LocaleContext";
 import { useFeedback } from "../context/FeedbackContext";
 import { downloadQuestionTemplate, QUESTION_IMPORT_PROMPT } from "../utils/questionImport";
+import ClassTestAttemptAdmin from "./ClassTestAttemptAdmin";
 
 export default function QuestionTextImport({ moduleId, onImported, onBusy }) {
     const { t } = useLocale();
@@ -74,6 +75,9 @@ export default function QuestionTextImport({ moduleId, onImported, onBusy }) {
             }}>{t(settings.open ? "Zamknij sprawdzian" : "Udostępnij sprawdzian uczniom")}</button>
             <p className="text-sm">{t("Zamknięcie ukrywa sprawdzian na liście uczniów i blokuje nowe podejścia. Rozpoczęte podejścia można dokończyć, a wyniki pozostają w historii.")}</p>
         </div>}
+        {settings?.classroomExam && <ClassTestAttemptAdmin key={`${moduleId}-${settings.open}`} moduleId={moduleId} disabled={busy} onBusy={working} onCleared={async () => {
+            setSettings(await apiFetch(`/questions/module/${moduleId}/import/settings`)); await onImported();
+        }} />}
         <div className="flex flex-wrap gap-3">
             <button type="button" className="rounded-lg border border-slate-600 px-4 py-2 text-sm" onClick={downloadQuestionTemplate}><BsDownload className="mr-2 inline" aria-hidden="true" />{t("Pobierz wzór TXT")}</button>
             <button type="button" className="rounded-lg border border-slate-600 px-4 py-2 text-sm" onClick={async () => { try { await navigator.clipboard.writeText(QUESTION_IMPORT_PROMPT); setCopied(true); } catch { setError("Nie udało się skopiować promptu."); } }}><BsClipboard className="mr-2 inline" aria-hidden="true" />{copied ? t("Skopiowano") : t("Skopiuj prompt do pytań")}</button>

@@ -66,7 +66,7 @@ public class ExamService {
         if (examType == ExamType.CLASS_TEST) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Uruchom sprawdzian z listy sprawdzianów.");
         String cefrLevel = validateLanguageExam(user, course, examType, request.cefrLevel());
         List<Question> availableQuestions = new ArrayList<>(examType == ExamType.PRACTICE
-                ? questionRepository.findByModuleCourseId(course.getId()).stream().filter(q -> !q.isExamOnly()).toList()
+                ? questionRepository.findByModuleCourseId(course.getId()).stream().filter(q -> !q.isExamOnly() && !q.isRetired()).toList()
                 : languageProgressService.questionsForLevel(course, cefrLevel));
 
         if (availableQuestions.isEmpty()) {
@@ -268,7 +268,7 @@ public class ExamService {
                 questions, List.of(), attempt.getAnswerRevision(), attempt.getExamType() == ExamType.CLASS_TEST ? java.time.Instant.now() : null,
                 attempt.getExamType() == ExamType.CLASS_TEST ? attempt.getExpiresAt().toInstant(java.time.ZoneOffset.UTC) : null, attempt.isFocusTerminated(),
                 attempt.getFocusBlockedUntil() == null ? null : attempt.getFocusBlockedUntil().toInstant(java.time.ZoneOffset.UTC),
-                attempt.getExamType() == ExamType.CLASS_TEST ? ClassTestService.FOCUS_LIMIT : 0
+                attempt.getExamType() == ExamType.CLASS_TEST ? ClassTestService.FOCUS_LIMIT : 0, attempt.getAdminResetAt() != null
         );
     }
 

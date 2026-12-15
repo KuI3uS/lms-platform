@@ -126,4 +126,69 @@ class ClassTestPersistenceTest {
         attempt.setStartedAt(LocalDateTime.now(ZoneOffset.UTC)); attempt.setExpiresAt(LocalDateTime.now(ZoneOffset.UTC).plusMinutes(30));
         attempt.setDurationMinutes(30); attempt.setTotalQuestions(50); attempt.setQuestions(new ArrayList<>()); return attempt;
     }
+    @Test void adminResetPersistsAuditAndClearsCooldownWithoutOpeningForTheClass() {
+        module.setSingleAttemptExam(true); module.setExamOpen(false); modules.saveAndFlush(module);
+        var attempt = attempts.saveAndFlush(attempt(module.getId()));
+        student.setClassTestBlockedUntil(LocalDateTime.now(ZoneOffset.UTC).plusMinutes(60)); users.saveAndFlush(student);
+        User administrator = new User(); administrator.setEmail("administrator@example.test"); administrator.setPassword("test-only"); administrator.setRole(Role.ADMIN);
+        administrator = users.saveAndFlush(administrator);
+        when(access.currentUser(auth)).thenReturn(administrator); when(access.isAdmin(administrator)).thenReturn(true);
+        assertEquals(1, tests.adminAttempts(module.getId(), 0, auth).total());
+        tests.adminReset(module.getId(), attempt.getPublicId(), new ClassTestAdminDto.ResetRequest("Przerwane połączenie ucznia"), auth);
+        entityManager.flush(); entityManager.clear();
+        var old = attempts.findByPublicId(attempt.getPublicId()).orElseThrow();
+        assertNotNull(old.getAdminResetAt()); assertEquals(administrator.getId(), old.getAdminResetByUserId());
+        assertEquals("Przerwane połączenie ucznia", old.getAdminResetReason());
+        assertNull(old.getAssessmentModuleId()); assertEquals(module.getId(), old.getArchivedAssessmentModuleId());
+        assertEquals(ExamAttemptStatus.SUBMITTED, old.getStatus()); assertEquals(1, attempts.count());
+        assertNull(users.findById(student.getId()).orElseThrow().getClassTestBlockedUntil());
+        assertFalse(modules.findById(module.getId()).orElseThrow().isExamOpen());
+        assertEquals(0, tests.adminAttempts(module.getId(), 0, auth).total());
+    }
+    @Test void releasingMistakesAndClearingTheBankPreservesScoresAnswersAndReimportWorks() {
+        StringBuilder text = new StringBuilder("DZIAŁ: Sieci\n");
+        for (int i = 1; i <= 20; i++) text.append("PYTANIE ").append(i)
+                .append("\nZadanie ").append(i).append("\nA. Tak\nB. Nie\nC. Trzecia\nD. Czwarta\nPOPRAWNA: A\n\n");
+        Request request = new Request(text.toString(), true, 5, 30, null);
+        var preview = imports.preview(module.getId(), request);
+        imports.save(module.getId(), new Request(request.text(), true, 5, 30, preview.previewToken()));
+        imports.availability(module.getId(), new Availability(true));
+        var started = tests.start(module.getId(), auth);
+        var attempt = attempts.findByPublicId(started.id()).orElseThrow();
+        var item = attempt.getQuestions().get(0);
+        Long answerId = item.getQuestion().getAnswers().stream().filter(Answer::isCorrect).findFirst().orElseThrow().getId();
+        tests.submitIfClassTest(started.id(), new ExamSubmitRequest(List.of(new ExamAnswerRequest(item.getQuestion().getId(), answerId)), 0, 1L), auth);
+        assertFalse(tests.review(started.id(), auth).published()); assertTrue(tests.review(started.id(), auth).mistakes().isEmpty());
+        User administrator = new User(); administrator.setEmail("review-admin@example.test"); administrator.setPassword("test-only"); administrator.setRole(Role.ADMIN);
+        administrator = users.saveAndFlush(administrator);
+        when(access.currentUser(auth)).thenReturn(administrator); when(access.isAdmin(administrator)).thenReturn(true);
+        assertTrue(tests.adminAttempts(module.getId(), 0, auth).attempts().get(0).scoreConsistent());
+        attempt.setPercentage(99); attempts.saveAndFlush(attempt);
+        assertFalse(tests.adminAttempts(module.getId(), 0, auth).attempts().get(0).scoreConsistent());
+        assertEquals(99, attempts.findByPublicId(started.id()).orElseThrow().getPercentage());
+        attempt.setPercentage(20); attempts.saveAndFlush(attempt);
+        imports.availability(module.getId(), new Availability(false));
+        tests.publishReview(module.getId(), new ClassTestAdminDto.ReviewRequest(true), auth);
+        when(access.currentUser(auth)).thenReturn(student);
+        var review = tests.review(started.id(), auth);
+        assertTrue(review.published()); assertEquals(4, review.mistakes().size()); assertEquals(4, review.unanswered());
+        assertEquals(List.of("Tak"), review.mistakes().get(0).correctAnswers());
+        when(access.currentUser(auth)).thenReturn(administrator);
+        var settings = tests.reviewSettings(module.getId(), auth);
+        var cleared = tests.clearPool(module.getId(), new ClassTestAdminDto.ClearRequest("USUŃ", settings.poolToken()), auth);
+        assertEquals(20, cleared.removedFromPool()); assertEquals(5, cleared.archived()); assertEquals(15, cleared.deleted());
+        entityManager.flush(); entityManager.clear();
+        assertEquals(0, imports.settings(module.getId()).poolSize()); assertEquals(1, attempts.count());
+        assertEquals(5, questions.findByModuleId(module.getId()).size());
+        assertTrue(questions.findByModuleId(module.getId()).stream().allMatch(Question::isRetired));
+        when(access.currentUser(auth)).thenReturn(student);
+        assertEquals(review, tests.review(started.id(), auth));
+        assertEquals(20, tests.getIfClassTest(started.id(), auth).orElseThrow().percentage());
+        preview = imports.preview(module.getId(), request); assertEquals(20, preview.newQuestions());
+        imports.save(module.getId(), new Request(request.text(), true, 5, 30, preview.previewToken()));
+        assertEquals(20, imports.settings(module.getId()).poolSize());
+        assertEquals(25, questions.findByModuleId(module.getId()).size());
+        imports.availability(module.getId(), new Availability(true));
+        assertFalse(tests.review(started.id(), auth).published());
+    }
 }
