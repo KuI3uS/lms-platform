@@ -138,7 +138,7 @@ public class ExamService {
     @Transactional(readOnly = true)
     public List<ExamAttemptDto> history(Authentication authentication) {
         User user = accessService.currentUser(authentication);
-        return attemptRepository.findByUserIdOrderByStartedAtDesc(user.getId()).stream()
+        return attemptRepository.findVisibleHistory(user.getId(), accessService.isAdmin(user)).stream()
                 .map(attempt -> toDto(attempt, false))
                 .toList();
     }

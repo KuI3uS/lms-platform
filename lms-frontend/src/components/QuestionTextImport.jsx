@@ -6,7 +6,7 @@ import { useFeedback } from "../context/FeedbackContext";
 import { downloadQuestionTemplate, QUESTION_IMPORT_PROMPT } from "../utils/questionImport";
 import ClassTestAttemptAdmin from "./ClassTestAttemptAdmin";
 
-export default function QuestionTextImport({ moduleId, onImported, onBusy }) {
+export default function QuestionTextImport({ moduleId, revision, disabled, onImported, onBusy }) {
     const { t } = useLocale();
     const { confirm } = useFeedback();
     const [text, setText] = useState("");
@@ -15,7 +15,8 @@ export default function QuestionTextImport({ moduleId, onImported, onBusy }) {
     const [questionCount, setQuestionCount] = useState(50);
     const [durationMinutes, setDurationMinutes] = useState(30);
     const [preview, setPreview] = useState(null);
-    const [busy, setBusy] = useState(false);
+    const [ownBusy, setBusy] = useState(false);
+    const busy = ownBusy || disabled;
     const [error, setError] = useState("");
     const [success, setSuccess] = useState("");
     const [copied, setCopied] = useState(false);
@@ -25,7 +26,7 @@ export default function QuestionTextImport({ moduleId, onImported, onBusy }) {
         let active = true;
         apiFetch(`/questions/module/${moduleId}/import/settings`).then(data => { if (active) setSettings(data); }).catch(failure => { if (active) setError(failure.message); });
         return () => { active = false; };
-    }, [moduleId]);
+    }, [moduleId, revision]);
     const invalidate = () => { setPreview(null); setSuccess(""); setError(""); };
     const working = value => { setBusy(value); onBusy(value); };
     const payload = () => ({ text, classroomExam, questionCount: Number(questionCount), durationMinutes: Number(durationMinutes) });
@@ -69,15 +70,13 @@ export default function QuestionTextImport({ moduleId, onImported, onBusy }) {
             <p className="text-sm">{t("Pula: {pool} · Pytania: {count} · Czas: {minutes} min", { pool: settings.poolSize, count: settings.questionCount, minutes: settings.durationMinutes })}</p>
             <button type="button" disabled={busy} className="rounded-lg border border-teal-300 px-4 py-2 font-semibold" onClick={async () => {
                 working(true); setError("");
-                try { setSettings(await apiFetch(`/questions/module/${moduleId}/import/availability`, { method: "PUT", body: JSON.stringify({ open: !settings.open }) })); }
+                try { setSettings(await apiFetch(`/questions/module/${moduleId}/import/availability`, { method: "PUT", body: JSON.stringify({ open: !settings.open }) })); await onImported(); }
                 catch (failure) { setError(failure.message); }
                 finally { working(false); }
             }}>{t(settings.open ? "Zamknij sprawdzian" : "Udostępnij sprawdzian uczniom")}</button>
-            <p className="text-sm">{t("Zamknięcie ukrywa sprawdzian na liście uczniów i blokuje nowe podejścia. Rozpoczęte podejścia można dokończyć, a wyniki pozostają w historii.")}</p>
+            <p className="text-sm">{t("Zamknięcie ukrywa uczniom cały sprawdzian, jego wynik, historię i omówienie. Blokuje także pracę przez bezpośredni link. Odpowiedzi i wyniki pozostają u administratora; czas rozpoczętych prób nie jest zerowany.")}</p>
         </div>}
-        {settings?.classroomExam && <ClassTestAttemptAdmin key={`${moduleId}-${settings.open}`} moduleId={moduleId} disabled={busy} onBusy={working} onCleared={async () => {
-            setSettings(await apiFetch(`/questions/module/${moduleId}/import/settings`)); await onImported();
-        }} />}
+        {settings?.classroomExam && <ClassTestAttemptAdmin key={`${moduleId}-${settings.open}`} moduleId={moduleId} disabled={busy} onBusy={working} />}
         <div className="flex flex-wrap gap-3">
             <button type="button" className="rounded-lg border border-slate-600 px-4 py-2 text-sm" onClick={downloadQuestionTemplate}><BsDownload className="mr-2 inline" aria-hidden="true" />{t("Pobierz wzór TXT")}</button>
             <button type="button" className="rounded-lg border border-slate-600 px-4 py-2 text-sm" onClick={async () => { try { await navigator.clipboard.writeText(QUESTION_IMPORT_PROMPT); setCopied(true); } catch { setError("Nie udało się skopiować promptu."); } }}><BsClipboard className="mr-2 inline" aria-hidden="true" />{copied ? t("Skopiowano") : t("Skopiuj prompt do pytań")}</button>

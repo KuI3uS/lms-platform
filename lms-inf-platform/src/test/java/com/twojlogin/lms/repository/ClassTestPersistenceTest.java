@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 @DataJpaTest(properties = "spring.jpa.show-sql=false")
-@Import({QuestionImportService.class, ClassTestService.class})
+@Import({QuestionImportService.class, ClassTestService.class, com.twojlogin.lms.controller.QuestionController.class})
 class ClassTestPersistenceTest {
     @Autowired QuestionImportService imports;
     @Autowired ClassTestService tests;
@@ -28,6 +28,7 @@ class ClassTestPersistenceTest {
     @Autowired QuestionRepository questions;
     @Autowired ExamAttemptRepository attempts;
     @Autowired EntityManager entityManager;
+    @Autowired com.twojlogin.lms.controller.QuestionController questionController;
     @MockitoBean CourseAccessService access;
     Authentication auth = mock(Authentication.class);
     User student;
@@ -37,6 +38,7 @@ class ClassTestPersistenceTest {
         module = new CourseModule(); module.setName("Sprawdzian"); module.setCourse(course); module = modules.saveAndFlush(module);
         student = new User(); student.setEmail("class-test@example.test"); student.setPassword("test-only"); student.setRole(Role.STUDENT); student = users.saveAndFlush(student);
         when(access.currentUser(auth)).thenReturn(student);
+        when(access.isAdmin(any(User.class))).thenAnswer(call -> call.<User>getArgument(0).getRole() == Role.ADMIN);
         when(access.requireModuleAccess(module.getId(), auth)).thenReturn(module);
     }
     @Test void importsWholePoolPersistsAnswerOrderAndGradesExactlyTwentyFiveOutOfFifty() {
@@ -77,6 +79,29 @@ class ClassTestPersistenceTest {
         assertEquals(1, attempts.count());
         assertEquals(0, imports.preview(module.getId(), request).newQuestions());
         assertEquals(200, questions.findByModuleId(module.getId()).stream().filter(Question::isExamOnly).count());
+    }
+    @Test void individualRemovalOfAUsedQuestionPreservesPersistedScoreAndMistakeReview() {
+        String text = "DZIAŁ: Sieci\nPYTANIE 1\nPytanie pierwsze\nA. Tak\nB. Nie\nC. Trzecia\nD. Czwarta\nPOPRAWNA: A\n\n";
+        Request request = new Request(text, true, 1, 30, null);
+        var preview = imports.preview(module.getId(), request);
+        imports.save(module.getId(), new Request(text, true, 1, 30, preview.previewToken()));
+        imports.availability(module.getId(), new Availability(true));
+        var first = tests.start(module.getId(), auth);
+        var questionId = first.questions().get(0).id();
+        tests.submitIfClassTest(first.id(), new ExamSubmitRequest(List.of(), 0, 1L), auth);
+        imports.availability(module.getId(), new Availability(false));
+        student.setRole(Role.ADMIN); users.saveAndFlush(student);
+        when(access.isAdmin(student)).thenReturn(true);
+        tests.publishReview(module.getId(), new ClassTestAdminDto.ReviewRequest(true), auth);
+        questionController.delete(questionId);
+        entityManager.flush(); entityManager.clear();
+        assertTrue(questions.findById(questionId).orElseThrow().isRetired());
+        assertEquals(0, imports.settings(module.getId()).poolSize());
+        assertTrue(questionController.getByModule(module.getId(), auth).isEmpty());
+        var saved = tests.getIfClassTest(first.id(), auth).orElseThrow();
+        assertEquals(0, saved.correctAnswers()); assertEquals(1, saved.totalQuestions());
+        assertEquals("Pytanie pierwsze", tests.review(first.id(), auth).mistakes().get(0).question());
+        assertEquals(List.of("Tak"), tests.review(first.id(), auth).mistakes().get(0).correctAnswers());
     }
     @Test void databaseAllowsLegacyNullAssessmentIdsButRejectsTwoAttemptsForOneFormalTest() {
         attempts.saveAndFlush(attempt(null)); attempts.saveAndFlush(attempt(null));
@@ -170,10 +195,18 @@ class ClassTestPersistenceTest {
         imports.availability(module.getId(), new Availability(false));
         tests.publishReview(module.getId(), new ClassTestAdminDto.ReviewRequest(true), auth);
         when(access.currentUser(auth)).thenReturn(student);
+        assertThrows(org.springframework.web.server.ResponseStatusException.class, () -> tests.review(started.id(), auth));
+        assertTrue(attempts.findVisibleHistory(student.getId(), false).isEmpty());
+        assertEquals(1, attempts.findVisibleHistory(student.getId(), true).size());
+        imports.availability(module.getId(), new Availability(true));
+        when(access.currentUser(auth)).thenReturn(administrator);
+        tests.publishReview(module.getId(), new ClassTestAdminDto.ReviewRequest(true), auth);
+        when(access.currentUser(auth)).thenReturn(student);
         var review = tests.review(started.id(), auth);
         assertTrue(review.published()); assertEquals(4, review.mistakes().size()); assertEquals(4, review.unanswered());
         assertEquals(List.of("Tak"), review.mistakes().get(0).correctAnswers());
         when(access.currentUser(auth)).thenReturn(administrator);
+        imports.availability(module.getId(), new Availability(false));
         var settings = tests.reviewSettings(module.getId(), auth);
         var cleared = tests.clearPool(module.getId(), new ClassTestAdminDto.ClearRequest("USUŃ", settings.poolToken()), auth);
         assertEquals(20, cleared.removedFromPool()); assertEquals(5, cleared.archived()); assertEquals(15, cleared.deleted());
@@ -181,14 +214,17 @@ class ClassTestPersistenceTest {
         assertEquals(0, imports.settings(module.getId()).poolSize()); assertEquals(1, attempts.count());
         assertEquals(5, questions.findByModuleId(module.getId()).size());
         assertTrue(questions.findByModuleId(module.getId()).stream().allMatch(Question::isRetired));
-        when(access.currentUser(auth)).thenReturn(student);
         assertEquals(review, tests.review(started.id(), auth));
         assertEquals(20, tests.getIfClassTest(started.id(), auth).orElseThrow().percentage());
+        when(access.currentUser(auth)).thenReturn(student);
+        assertThrows(org.springframework.web.server.ResponseStatusException.class, () -> tests.getIfClassTest(started.id(), auth));
+        assertTrue(attempts.findVisibleHistory(student.getId(), false).isEmpty());
         preview = imports.preview(module.getId(), request); assertEquals(20, preview.newQuestions());
         imports.save(module.getId(), new Request(request.text(), true, 5, 30, preview.previewToken()));
         assertEquals(20, imports.settings(module.getId()).poolSize());
         assertEquals(25, questions.findByModuleId(module.getId()).size());
         imports.availability(module.getId(), new Availability(true));
+        assertEquals(1, attempts.findVisibleHistory(student.getId(), false).size());
         assertFalse(tests.review(started.id(), auth).published());
     }
 }

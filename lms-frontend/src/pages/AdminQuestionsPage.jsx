@@ -9,6 +9,7 @@ import {
 import { apiFetch } from "../api/api";
 import { useFeedback } from "../context/FeedbackContext";
 import QuestionTextImport from "../components/QuestionTextImport";
+import QuestionPoolActions from "../components/QuestionPoolActions";
 
 const emptyAnswers = () => [
     { content: "", correct: true },
@@ -29,6 +30,13 @@ export default function AdminQuestionsPage() {
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState("");
     const [importBusy, setImportBusy] = useState(false);
+    const [poolRevision, setPoolRevision] = useState(0);
+    const [success, setSuccess] = useState("");
+
+    const reloadQuestions = async () => {
+        setQuestions(await apiFetch(`/questions/module/${moduleId}`) || []);
+        setPoolRevision(value => value + 1);
+    };
 
     useEffect(() => {
         let active = true;
@@ -104,6 +112,7 @@ export default function AdminQuestionsPage() {
 
     const submit = async (event) => {
         event.preventDefault();
+        if (saving || importBusy) return;
         const cleanAnswers = answers
             .map((answer) => ({ ...answer, content: answer.content.trim() }))
             .filter((answer) => answer.content);
@@ -128,6 +137,7 @@ export default function AdminQuestionsPage() {
                 })
             });
             setQuestions((current) => [...current, created]);
+            setPoolRevision(value => value + 1);
             setContent("");
             setAnswers(emptyAnswers());
         } catch (saveError) {
@@ -138,14 +148,18 @@ export default function AdminQuestionsPage() {
     };
 
     const removeQuestion = async (question) => {
-        if (!await confirm({ title: "Usuń pytanie", message: "Usunąć to pytanie i wszystkie jego odpowiedzi?", confirmLabel: "Usuń pytanie" })) return;
+        if (importBusy || saving) return;
+        setImportBusy(true);
         try {
+            if (!await confirm({ title: t("Usuń pytanie"), message: t("Usunąć to pytanie z aktywnej puli? Jeżeli uczeń już je otrzymał, pytanie pozostanie przy jego podejściu, bez zmiany wyniku."), confirmLabel: t("Usuń pytanie"), danger: true })) return;
             setError("");
+            setSuccess("");
             await apiFetch(`/questions/${question.id}`, { method: "DELETE" });
-            setQuestions((current) => current.filter((item) => item.id !== question.id));
+            await reloadQuestions();
+            setSuccess(t("Pytanie usunięto z puli. Zapisane odpowiedzi i wyniki pozostają bez zmian."));
         } catch (deleteError) {
             setError(deleteError.message || "Nie udało się usunąć pytania.");
-        }
+        } finally { setImportBusy(false); }
     };
 
     return (
@@ -161,14 +175,16 @@ export default function AdminQuestionsPage() {
                     {error}
                 </div>
             )}
+            {success && <p role="status" className="rounded-2xl border border-teal-300 bg-teal-50 p-4 text-teal-900">{success}</p>}
 
             <section className="grid gap-4 rounded-3xl border border-white/10 bg-white/[0.04] p-5 sm:grid-cols-2 sm:p-7">
                 <label className="text-sm font-bold text-slate-300">{t("Kurs")}<select
                         value={courseId}
-                        disabled={importBusy}
+                        disabled={importBusy || saving}
                         onChange={(event) => {
                             setLoading(true);
                             setError("");
+                            setSuccess("");
                             setCourseId(event.target.value);
                             setModules([]);
                             setModuleId("");
@@ -186,10 +202,11 @@ export default function AdminQuestionsPage() {
                 </label>
                 <label className="text-sm font-bold text-slate-300">{t("Moduł")}<select
                         value={moduleId}
-                        disabled={importBusy}
+                        disabled={importBusy || saving}
                         onChange={(event) => {
                             setLoading(true);
                             setError("");
+                            setSuccess("");
                             setModuleId(event.target.value);
                             setQuestions([]);
                         }}
@@ -205,7 +222,9 @@ export default function AdminQuestionsPage() {
                 </label>
             </section>
 
-            <QuestionTextImport key={moduleId || "empty"} moduleId={moduleId} onBusy={setImportBusy} onImported={async () => setQuestions(await apiFetch(`/questions/module/${moduleId}`) || [])} />
+            {moduleId && <QuestionPoolActions key={`pool-${moduleId}`} moduleId={moduleId} moduleName={modules.find(module => String(module.id) === moduleId)?.name || ""} revision={poolRevision} disabled={importBusy || saving} onBusy={setImportBusy} onChanged={reloadQuestions} />}
+
+            <QuestionTextImport key={`import-${moduleId || "empty"}`} moduleId={moduleId} revision={poolRevision} disabled={importBusy || saving} onBusy={setImportBusy} onImported={reloadQuestions} />
 
             <form onSubmit={submit} className="space-y-5 rounded-3xl border border-white/10 bg-white/[0.04] p-5 sm:p-7">
                 <h2 className="flex items-center gap-3 text-2xl font-black">
@@ -254,7 +273,7 @@ export default function AdminQuestionsPage() {
                     >{t("Dodaj odpowiedź")}</button>
                     <button
                         type="submit"
-                        disabled={saving || !moduleId}
+                        disabled={saving || importBusy || !moduleId}
                         className="flex-1 rounded-xl bg-gradient-to-r from-orange-500 to-red-600 px-5 py-3 font-black disabled:opacity-40"
                     >
                         {saving ? t("Zapisywanie...") : t("Zapisz pytanie")}
@@ -284,6 +303,7 @@ export default function AdminQuestionsPage() {
                                 <button
                                     type="button"
                                     aria-label={t("Usuń pytanie")}
+                                    disabled={importBusy || saving}
                                     onClick={() => removeQuestion(question)}
                                     className="h-fit rounded-xl bg-red-500/10 p-3 text-red-300 hover:bg-red-600 hover:text-white"
                                 >

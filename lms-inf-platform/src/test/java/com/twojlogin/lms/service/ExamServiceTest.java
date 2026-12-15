@@ -61,6 +61,17 @@ class ExamServiceTest {
     }
 
     @Test
+    void historyUsesServerSideVisibilityFilterForStudentsAndPreservesAdminAccess() {
+        when(attemptRepository.findVisibleHistory(user.getId(), false)).thenReturn(List.of());
+        assertEquals(List.of(), service.history(authentication));
+        org.mockito.Mockito.verify(attemptRepository).findVisibleHistory(user.getId(), false);
+        when(accessService.isAdmin(user)).thenReturn(true);
+        when(attemptRepository.findVisibleHistory(user.getId(), true)).thenReturn(List.of());
+        assertEquals(List.of(), service.history(authentication));
+        org.mockito.Mockito.verify(attemptRepository).findVisibleHistory(user.getId(), true);
+    }
+
+    @Test
     void placementExamUsesOnlyQuestionsFromRequestedCefrLevel() {
         course.setCategory("LANGUAGE");
         course.setCefrLevel("A1");

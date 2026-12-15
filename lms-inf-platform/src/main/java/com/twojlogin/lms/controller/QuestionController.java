@@ -75,9 +75,19 @@ public class QuestionController {
     }
     @PreAuthorize("hasRole('ADMIN')")
     @DeleteMapping("/{id}")
+    @org.springframework.transaction.annotation.Transactional
     public void delete(@PathVariable Long id) {
-        if (attemptQuestions.existsByQuestionId(id)) throw new org.springframework.web.server.ResponseStatusException(
-                org.springframework.http.HttpStatus.CONFLICT, "Pytanie jest już użyte w zapisanym podejściu. Nie można zmieniać historii sprawdzianu.");
-        questionRepository.deleteById(id);
+        Question question = questionRepository.findById(id).orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.NOT_FOUND, "Nie znaleziono pytania."));
+        CourseModule module = moduleRepository.findForExamUpdate(question.getModule().getId()).orElseThrow();
+        if (module.isSingleAttemptExam() && module.isExamOpen()) throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.CONFLICT, "Najpierw zamknij sprawdzian. Potem możesz usunąć pytanie z puli bez zmiany zapisanych wyników.");
+        if (question.isRetired()) return;
+        // Practice attempts do not lock a module when drawing. Retiring their questions
+        // also protects an attempt being created concurrently from losing its reference.
+        if (!module.isSingleAttemptExam() || attemptQuestions.existsByQuestionId(id)) {
+            question.setRetired(true);
+            questionRepository.save(question);
+        } else questionRepository.delete(question);
     }
 }

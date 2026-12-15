@@ -90,9 +90,10 @@ function ExamsContent() {
     useEffect(() => {
         let active = true;
         const refresh = () => {
-            apiFetch(`/exams/class-tests?lang=${language}`).then(data => { if (active) setClassTests(data || []); }).catch(() => {});
+            Promise.all([apiFetch(`/exams/class-tests?lang=${language}`, { cache: "no-store" }), apiFetch("/exams/history/my", { cache: "no-store" })])
+                .then(([tests, results]) => { if (active) { setClassTests(tests || []); setHistory(results || []); } }).catch(() => {});
         };
-        const timer = window.setInterval(refresh, 10000);
+        const timer = window.setInterval(refresh, 5000);
         window.addEventListener("focus", refresh);
         return () => { active = false; window.clearInterval(timer); window.removeEventListener("focus", refresh); };
     }, [language]);

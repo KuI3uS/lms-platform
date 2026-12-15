@@ -3,7 +3,7 @@ import { apiFetch } from "../api/api";
 import { useLocale } from "../context/LocaleContext";
 import { useFeedback } from "../context/FeedbackContext";
 
-export default function ClassTestAttemptAdmin({ moduleId, disabled, onBusy, onCleared }) {
+export default function ClassTestAttemptAdmin({ moduleId, disabled, onBusy }) {
     const { t } = useLocale();
     const { confirm } = useFeedback();
     const active = useRef(true);
@@ -17,7 +17,6 @@ export default function ClassTestAttemptAdmin({ moduleId, disabled, onBusy, onCl
     const [error, setError] = useState("");
     const [success, setSuccess] = useState("");
     const [review, setReview] = useState(null);
-    const [clearConfirmation, setClearConfirmation] = useState("");
     const load = async (page = 0) => {
         setBusy(true); setError("");
         try {
@@ -57,19 +56,6 @@ export default function ClassTestAttemptAdmin({ moduleId, disabled, onBusy, onCl
         catch (failure) { setError(failure.message); }
         finally { setBusy(false); onBusy(false); }
     };
-    const clearPool = async () => {
-        if (!await confirm({ title: t("Usuń całą pulę pytań"),
-            message: t("Usunąć {count} pytań z aktywnej puli tego sprawdzianu? Nieużywane pytania zostaną trwale usunięte. Użyte pozostaną wyłącznie w historii podejść. Wyniki uczniów nie zostaną skasowane.", { count: review.poolSize }),
-            confirmLabel: t("Potwierdź usunięcie puli"), danger: true })) return;
-        if (!active.current) return;
-        setBusy(true); onBusy(true); setError(""); setSuccess("");
-        try {
-            const result = await apiFetch(`/admin/class-tests/${moduleId}/questions`, { method: "DELETE", body: JSON.stringify({ confirmation: clearConfirmation, poolToken: review.poolToken }) });
-            setSuccess(t("Usunięto z puli: {count}. Zachowano w historii: {archived}.", { count: result.removedFromPool, archived: result.archived }));
-            setClearConfirmation(""); await load(); await onCleared?.();
-        } catch (failure) { setError(failure.message); }
-        finally { setBusy(false); onBusy(false); }
-    };
     return <details className="rounded-xl border border-slate-600 bg-slate-900 p-4" onToggle={event => {
         if (event.currentTarget.open && !loaded && !busy) load();
     }}>
@@ -77,17 +63,11 @@ export default function ClassTestAttemptAdmin({ moduleId, disabled, onBusy, onCl
         <p className="mt-3 text-sm leading-6 text-slate-300">{t("Reset dotyczy tylko wybranego ucznia. Kończy bieżącą próbę, znosi blokadę i pozwala rozpocząć nowy zestaw. Zachowuje poprzednie odpowiedzi, wynik i informację o administratorze oraz powodzie resetu.")}</p>
         {review && <section className="mt-4 rounded-xl border border-teal-500 p-4">
             <h3 className="font-bold">{t("Publikacja błędów")}</h3>
-            <p className="mt-2 text-sm text-slate-300">{t("Wynik punktowy pozostaje dostępny po zakończeniu. Poprawne odpowiedzi do własnych błędów uczeń zobaczy dopiero po Twojej publikacji. Najpierw zamknij sprawdzian i poczekaj na zakończenie wszystkich prób.")}</p>
+            <p className="mt-2 text-sm text-slate-300">{t("Poczekaj na zakończenie wszystkich prób. Opublikowanie omówienia blokuje nowe podejścia. Uczeń zobaczy wyniki i błędy tylko, gdy sprawdzian jest udostępniony. Zamknięcie ukrywa także historię i omówienie.")}</p>
             <p className="mt-2 text-sm">{t("Trwające podejścia: {count}", { count: review.activeAttempts })}</p>
-            <button type="button" className="mt-3 rounded-lg border border-teal-300 px-4 py-2 font-semibold disabled:opacity-40" disabled={busy || disabled || (!review.published && (review.examOpen || review.activeAttempts > 0))} onClick={publishReview}>{t(review.published ? "Ukryj błędy" : "Opublikuj błędy")}</button>
+            <button type="button" className="mt-3 rounded-lg border border-teal-300 px-4 py-2 font-semibold disabled:opacity-40" disabled={busy || disabled || (!review.published && review.activeAttempts > 0)} onClick={publishReview}>{t(review.published ? "Ukryj błędy" : "Opublikuj błędy")}</button>
             <p className="mt-2 text-sm text-slate-300">{t("Po ponownym otwarciu sprawdzianu podgląd błędów jest ukrywany. Ujawnionych wcześniej odpowiedzi nie da się jednak cofnąć — dla kolejnej grupy rozważ nową pulę.")}</p>
         </section>}
-        {review && <details className="mt-4 rounded-xl border border-red-500/60 p-4">
-            <summary className="cursor-pointer font-semibold text-red-200">{t("Usuwanie całej puli")}</summary>
-            <p className="mt-3 text-sm text-slate-300">{t("Ta operacja dotyczy tylko wybranego sprawdzianu. Najpierw go zamknij i poczekaj, aż nikt nie będzie pisał. Pytania użyte w podejściach zachowamy w historii, ale nie będą już losowane.")}</p>
-            <label className="mt-3 block text-sm">{t("Wpisz USUŃ, aby potwierdzić usunięcie puli")}<input type="text" value={clearConfirmation} disabled={busy || disabled} onChange={event => setClearConfirmation(event.target.value)} className="mt-2 w-full rounded-lg border border-red-400 bg-slate-950 p-3" /></label>
-            <button type="button" className="mt-3 rounded-lg border border-red-300 px-4 py-2 font-semibold text-red-200 disabled:opacity-40" disabled={busy || disabled || review.examOpen || review.activeAttempts > 0 || !review.poolSize || clearConfirmation !== "USUŃ"} onClick={clearPool}>{t("Usuń całą pulę pytań")}</button>
-        </details>}
         <label className="mt-4 block text-sm">{t("Powód resetu — zapisywany w historii")}<input type="text" value={reason} maxLength={500} disabled={busy || disabled} onChange={event => setReason(event.target.value)} className="mt-2 w-full rounded-lg border border-slate-500 bg-slate-950 p-3" /></label>
         <button type="button" className="mt-4 rounded-lg border border-slate-400 px-4 py-2" disabled={busy || disabled} onClick={() => load()}>{t("Odśwież podejścia")}</button>
         {error && <p role="alert" className="mt-3 text-red-200">{t(error)}</p>}

@@ -17,6 +17,11 @@ import java.util.List;
 @RequestMapping("/api/exams")
 public class ExamController {
 
+    @ModelAttribute
+    public void preventResultCaching(jakarta.servlet.http.HttpServletResponse response) {
+        response.setHeader("Cache-Control", "no-store");
+    }
+
     private final ExamService examService;
     private final ClassTestService classTests;
 

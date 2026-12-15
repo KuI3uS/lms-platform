@@ -186,7 +186,7 @@ class ClassTestServiceTest {
         assertThrows(ResponseStatusException.class, () -> service.focusStatus(first.id(), auth));
         assertEquals(0, stored.get(0).getTabSwitchCount());
     }
-    @Test void closingHidesStudentCardIncludingExistingAttemptsButAllowsAlreadyStartedWork() {
+    @Test void closingHidesExistingAttemptsScoresAndReviewsAndBlocksEveryStudentEndpoint() {
         when(modules.findClassTestModules()).thenReturn(List.of(module));
         when(access.hasAccess(user, module.getCourse())).thenReturn(true);
         when(access.hasLevelAccess(user, module)).thenReturn(true);
@@ -194,13 +194,22 @@ class ClassTestServiceTest {
         var first = service.start(9L, auth);
         module.setExamOpen(false);
         assertTrue(service.available(auth, "pl").isEmpty());
+        assertEquals(410, assertThrows(ResponseStatusException.class, () -> service.start(9L, auth)).getStatusCode().value());
+        assertEquals(410, assertThrows(ResponseStatusException.class, () -> service.getIfClassTest(first.id(), auth)).getStatusCode().value());
+        assertEquals(410, assertThrows(ResponseStatusException.class, () -> service.review(first.id(), auth)).getStatusCode().value());
+        assertEquals(410, assertThrows(ResponseStatusException.class, () -> service.focusStatus(first.id(), auth)).getStatusCode().value());
+        assertEquals(410, assertThrows(ResponseStatusException.class, () -> service.focusEvent(first.id(), departure(), auth)).getStatusCode().value());
+        assertEquals(410, assertThrows(ResponseStatusException.class, () -> service.saveAnswers(first.id(), new ExamSaveRequest(List.of(), 1), auth)).getStatusCode().value());
+        assertEquals(410, assertThrows(ResponseStatusException.class, () -> service.submitIfClassTest(first.id(), new ExamSubmitRequest(List.of(), 0, 1L), auth)).getStatusCode().value());
+        assertEquals(ExamAttemptStatus.IN_PROGRESS, stored.get(0).getStatus());
+        module.setExamOpen(true);
         assertEquals(first.id(), service.start(9L, auth).id());
         assertEquals(ExamAttemptStatus.SUBMITTED, service.submitIfClassTest(first.id(), new ExamSubmitRequest(List.of(), 0, 1L), auth).orElseThrow().status());
-        module.setExamOpen(true);
         assertEquals("SUBMITTED", service.available(auth, "pl").get(0).status());
         module.setExamOpen(false);
         when(access.isAdmin(user)).thenReturn(true);
         assertEquals(1, service.available(auth, "pl").size());
+        assertEquals(first.id(), service.getIfClassTest(first.id(), auth).orElseThrow().id());
     }
     @Test void listsCooldownAndRetakeAvailabilityUsingServerTime() {
         when(modules.findClassTestModules()).thenReturn(List.of(module));
@@ -287,7 +296,7 @@ class ClassTestServiceTest {
         service.submitIfClassTest(first.id(), new ExamSubmitRequest(List.of(correct), 0, 1L), auth);
         assertFalse(service.review(first.id(), auth).published());
         assertTrue(service.review(first.id(), auth).mistakes().isEmpty());
-        module.setExamReviewPublished(true); module.setExamOpen(false);
+        module.setExamReviewPublished(true);
         var review = service.review(first.id(), auth);
         assertTrue(review.published()); assertEquals(49, review.mistakes().size()); assertEquals(49, review.unanswered());
         assertEquals(1, review.correctAnswers()); assertTrue(review.mistakes().get(0).unanswered());
@@ -295,15 +304,25 @@ class ClassTestServiceTest {
         user = new User(); user.setId(2L);
         assertThrows(ResponseStatusException.class, () -> service.review(first.id(), auth));
     }
-    @Test void reviewCannotBePublishedWhileOpenOrWhileAnotherStudentIsStillWriting() {
+    @Test void reviewWaitsForAllWritersAndBlocksNewStartsAfterPublishingWhileAllowingExistingResults() {
         user.setRole(Role.ADMIN); when(access.isAdmin(user)).thenReturn(true);
-        assertThrows(ResponseStatusException.class, () -> service.publishReview(9L, new ClassTestAdminDto.ReviewRequest(true), auth));
-        module.setExamOpen(false);
         when(attempts.countByAssessmentModuleIdAndStatus(9L, ExamAttemptStatus.IN_PROGRESS)).thenReturn(1L);
         assertThrows(ResponseStatusException.class, () -> service.publishReview(9L, new ClassTestAdminDto.ReviewRequest(true), auth));
         when(attempts.countByAssessmentModuleIdAndStatus(9L, ExamAttemptStatus.IN_PROGRESS)).thenReturn(0L);
         assertTrue(service.publishReview(9L, new ClassTestAdminDto.ReviewRequest(true), auth).published());
+        when(access.isAdmin(user)).thenReturn(false);
+        assertThrows(ResponseStatusException.class, () -> service.start(9L, auth));
+        when(access.isAdmin(user)).thenReturn(true);
         assertFalse(service.publishReview(9L, new ClassTestAdminDto.ReviewRequest(false), auth).published());
+    }
+    @Test void practicePoolCanAlsoBeRemovedWithoutBreakingConcurrentOrHistoricalAttempts() {
+        module.setSingleAttemptExam(false); module.setExamOpen(false);
+        user.setRole(Role.ADMIN); when(access.isAdmin(user)).thenReturn(true);
+        var token = service.reviewSettings(9L, auth).poolToken();
+        var result = service.clearPool(9L, new ClassTestAdminDto.ClearRequest("USUŃ", token), auth);
+        assertEquals(200, result.removedFromPool()); assertEquals(200, result.archived()); assertEquals(0, result.deleted());
+        assertTrue(questions.findByModuleId(9L).stream().allMatch(Question::isRetired));
+        verify(questions).deleteAll(List.of());
     }
     @Test void clearingPoolRequiresConfirmationClosedTestAndUnchangedPreviewAndPreservesUsedQuestions() {
         var first = service.start(9L, auth);

@@ -31,6 +31,7 @@ export default function ExamAttemptPage() {
     const [loading, setLoading] = useState(true);
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState("");
+    const [unavailable, setUnavailable] = useState(false);
     const answersRef = useRef({});
     const tabSwitchesRef = useRef(0);
     const submittedRef = useRef(false);
@@ -39,6 +40,15 @@ export default function ExamAttemptPage() {
     const serverOffsetRef = useRef(0);
     const [saveState, setSaveState] = useState("saved");
     const [acknowledgedWarnings, setAcknowledgedWarnings] = useState(0);
+    const concealClosedTest = useCallback(failure => {
+        if (failure?.status !== 410) return false;
+        submittedRef.current = true;
+        answersRef.current = {};
+        setAnswers({});
+        setAttempt(null);
+        setUnavailable(true);
+        return true;
+    }, []);
     const onFocusClosed = useCallback(result => {
         submittedRef.current = true;
         setAttempt(result);
@@ -68,18 +78,20 @@ export default function ExamAttemptPage() {
             });
             setAttempt(result);
         } catch (submitError) {
+            if (concealClosedTest(submitError)) return;
             submittedRef.current = false;
             setError(submitError.message || "Nie udało się zakończyć egzaminu.");
         } finally {
             setSubmitting(false);
         }
-    }, [attemptId]);
+    }, [attemptId, concealClosedTest]);
 
     useEffect(() => {
         let active = true;
         apiFetch(`/exams/${attemptId}`)
             .then((data) => {
                 if (!active) return;
+                setUnavailable(false);
                 setAttempt(data);
                 const restored = Object.fromEntries((data.savedAnswers || []).map(answer => [answer.questionId, answer.answerId]));
                 answersRef.current = restored;
@@ -90,10 +102,10 @@ export default function ExamAttemptPage() {
                     0,
                     Math.ceil((new Date(data.deadline || data.expiresAt).getTime() - Date.now() - serverOffsetRef.current) / 1000)
                 ));
-                if (data.status !== "IN_PROGRESS") submittedRef.current = true;
+                submittedRef.current = data.status !== "IN_PROGRESS";
             })
             .catch((loadError) => {
-                if (active) setError(loadError.message || "Nie udało się pobrać egzaminu.");
+                if (active && !concealClosedTest(loadError)) setError(loadError.message || "Nie udało się pobrać egzaminu.");
             })
             .finally(() => {
                 if (active) setLoading(false);
@@ -101,7 +113,18 @@ export default function ExamAttemptPage() {
         return () => {
             active = false;
         };
-    }, [attemptId]);
+    }, [attemptId, concealClosedTest]);
+
+    useEffect(() => {
+        if (attempt?.examType !== "CLASS_TEST") return undefined;
+        let active = true;
+        const refresh = () => apiFetch(`/exams/${attemptId}/focus-events`, { cache: "no-store" })
+            .then(result => { if (active && result.status !== "IN_PROGRESS") { submittedRef.current = true; setAttempt(result); } })
+            .catch(failure => { if (active) concealClosedTest(failure); });
+        const timer = window.setInterval(refresh, 5000);
+        window.addEventListener("focus", refresh);
+        return () => { active = false; window.clearInterval(timer); window.removeEventListener("focus", refresh); };
+    }, [attempt?.examType, attemptId, concealClosedTest]);
 
     useEffect(() => {
         if (attempt?.status !== "IN_PROGRESS") return undefined;
@@ -137,8 +160,8 @@ export default function ExamAttemptPage() {
                 setAttempt(result);
             }
             if (revision === revisionRef.current) setSaveState("saved");
-        }).catch(() => { if (!submittedRef.current) setSaveState("error"); });
-    }, [attemptId]);
+        }).catch(failure => { if (!concealClosedTest(failure) && !submittedRef.current) setSaveState("error"); });
+    }, [attemptId, concealClosedTest]);
 
     useEffect(() => {
         if (attempt?.examType !== "CLASS_TEST" || attempt.status !== "IN_PROGRESS" || saveState !== "error") return undefined;
@@ -168,6 +191,12 @@ export default function ExamAttemptPage() {
             </div>
         );
     }
+
+    if (unavailable) return <section role="status" className="mx-auto max-w-2xl rounded-2xl border border-slate-300 bg-white p-8 text-center text-slate-900">
+        <h1 className="text-2xl font-bold">{t("Sprawdzian został zamknięty")}</h1>
+        <p className="mt-4">{t("Egzamin i wyniki są teraz ukryte. Zapisane odpowiedzi zachowano dla administratora.")}</p>
+        <button type="button" className="mt-6 rounded-xl bg-teal-800 px-5 py-3 font-semibold text-white" onClick={() => navigate("/exams", { replace: true })}>{t(" Wróć do egzaminów")}</button>
+    </section>;
 
     if (!attempt) {
         return (

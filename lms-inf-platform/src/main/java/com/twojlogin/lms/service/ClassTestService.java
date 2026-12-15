@@ -44,10 +44,11 @@ public class ClassTestService {
                 .map(module -> {
                     var attempt = attempts.findByUserIdAndAssessmentModuleId(user.getId(), module.getId());
                     // Closing hides the card even when the student has an earlier attempt.
-                    // Existing attempts remain readable by their owner and in score history.
+                    // Closed tests and their scores are visible only to administrators.
                     if (!module.isExamOpen() && !access.isAdmin(user)) return null;
+                    if (module.isExamReviewPublished() && attempt.isEmpty() && !access.isAdmin(user)) return null;
                     String status = attempt.map(a -> a.getStatus().name()).orElse(module.isExamOpen() ? "READY" : "NOT_OPEN");
-                    boolean retry = attempt.map(ExamAttempt::isFocusTerminated).orElse(false);
+                    boolean retry = !module.isExamReviewPublished() && attempt.map(ExamAttempt::isFocusTerminated).orElse(false);
                     if ((attempt.isEmpty() || retry) && blocked) status = "COOLDOWN";
                     else if (retry && module.isExamOpen()) status = "RETRY_AVAILABLE";
                     return new ClassTestSummaryDto(module.getId(), module.getCourse().getId(), module.getName(),
@@ -64,6 +65,7 @@ public class ClassTestService {
         CourseModule module = modules.findForExamUpdate(moduleId).orElseThrow(() -> bad("Nie znaleziono sprawdzianu."));
         access.requireModuleAccess(moduleId, authentication);
         if (!module.isSingleAttemptExam()) throw bad("Ten moduł nie jest sprawdzianem.");
+        if (!module.isExamOpen() && !access.isAdmin(user)) throw closedTest();
         var existing = attempts.findByUserIdAndAssessmentModuleId(user.getId(), moduleId);
         ExamAttempt previous = null;
         if (existing.isPresent()) {
@@ -75,7 +77,8 @@ public class ClassTestService {
         }
         if (blocked(user)) throw new ResponseStatusException(HttpStatus.LOCKED,
                 "Po trzech opuszczeniach sprawdzianu obowiązuje 60 minut przerwy. Termin odblokowania jest widoczny na liście sprawdzianów.");
-        if (!module.isExamOpen() && !access.isAdmin(user)) throw new ResponseStatusException(HttpStatus.LOCKED, "Sprawdzian nie został jeszcze udostępniony przez administratora.");
+        if (module.isExamReviewPublished() && !access.isAdmin(user)) throw new ResponseStatusException(HttpStatus.LOCKED,
+                "Sprawdzian jest w trybie omówienia. Nowe podejścia nie są dostępne.");
         for (ExamAttempt other : attempts.findByUserIdAndExamTypeAndStatus(user.getId(), ExamType.CLASS_TEST, ExamAttemptStatus.IN_PROGRESS)) {
             expire(other);
             if (other.getStatus() == ExamAttemptStatus.IN_PROGRESS) throw new ResponseStatusException(HttpStatus.CONFLICT,
@@ -282,8 +285,8 @@ public class ClassTestService {
         CourseModule module = modules.findForExamUpdate(moduleId).orElseThrow(() -> bad("Nie znaleziono sprawdzianu."));
         if (!module.isSingleAttemptExam() || request == null) throw bad("Wybierz sprawdzian.");
         var current = reviewSettings(module);
-        if (request.published() && (current.examOpen() || current.activeAttempts() > 0)) throw new ResponseStatusException(HttpStatus.CONFLICT,
-                "Najpierw zamknij sprawdzian i poczekaj na zakończenie wszystkich rozpoczętych podejść. Nie można ujawnić odpowiedzi podczas pisania.");
+        if (request.published() && current.activeAttempts() > 0) throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "Poczekaj na zakończenie wszystkich rozpoczętych podejść. Nie można ujawnić odpowiedzi podczas pisania.");
         module.setExamReviewPublished(request.published()); modules.save(module);
         return reviewSettings(module);
     }
@@ -298,7 +301,7 @@ public class ClassTestService {
     public ClassTestAdminDto.ClearResult clearPool(Long moduleId, ClassTestAdminDto.ClearRequest request, Authentication authentication) {
         requireAdmin(authentication);
         CourseModule module = modules.findForExamUpdate(moduleId).orElseThrow(() -> bad("Nie znaleziono sprawdzianu."));
-        if (!module.isSingleAttemptExam() || request == null || !"USUŃ".equals(request.confirmation()))
+        if (request == null || !"USUŃ".equals(request.confirmation()))
             throw bad("Potwierdź usunięcie puli, wpisując USUŃ.");
         if (module.isExamOpen() || attempts.countByAssessmentModuleIdAndStatus(moduleId, ExamAttemptStatus.IN_PROGRESS) > 0)
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Najpierw zamknij sprawdzian i poczekaj na zakończenie rozpoczętych podejść.");
@@ -306,8 +309,10 @@ public class ClassTestService {
         if (!poolToken(pool).equals(request.poolToken())) throw new ResponseStatusException(HttpStatus.CONFLICT,
                 "Pula pytań zmieniła się. Odśwież podgląd przed usunięciem.");
         Set<Long> used = new HashSet<>(attemptItems.findUsedQuestionIdsByModuleId(moduleId));
-        var archived = pool.stream().filter(q -> used.contains(q.getId())).toList();
-        var removed = pool.stream().filter(q -> !used.contains(q.getId())).toList();
+        // Practice draws do not share the formal-test module lock. Retire the entire
+        // practice pool so a concurrent draw can never lose the questions it selected.
+        var archived = pool.stream().filter(q -> !module.isSingleAttemptExam() || used.contains(q.getId())).toList();
+        var removed = pool.stream().filter(q -> module.isSingleAttemptExam() && !used.contains(q.getId())).toList();
         archived.forEach(q -> q.setRetired(true));
         questions.saveAll(archived); questions.deleteAll(removed); questions.flush();
         return new ClassTestAdminDto.ClearResult(pool.size(), removed.size(), archived.size());
@@ -326,7 +331,7 @@ public class ClassTestService {
         Long moduleId = attempt.getAssessmentModuleId() == null ? attempt.getArchivedAssessmentModuleId() : attempt.getAssessmentModuleId();
         boolean admin = access.isAdmin(access.currentUser(authentication));
         boolean released = moduleId != null && modules.findById(moduleId)
-                .map(module -> module.isExamReviewPublished() && !module.isExamOpen()).orElse(false);
+                .map(module -> module.isExamReviewPublished() && module.isExamOpen()).orElse(false);
         if (!admin && !released) return new ExamReviewDto(false, attempt.getCorrectAnswers(), attempt.getTotalQuestions(), 0, List.of());
         List<ExamReviewDto.Mistake> mistakes = attempt.getQuestions().stream()
                 .filter(item -> !answerCorrect(item)).map(item -> {
@@ -389,6 +394,10 @@ public class ClassTestService {
         User user = lockedUser(authentication);
         ExamAttempt attempt = attempts.findForUpdate(publicId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Nie znaleziono egzaminu"));
         if (!attempt.getUser().getId().equals(user.getId()) && !(allowAdminRead && access.isAdmin(user))) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Brak dostępu do egzaminu");
+        if (attempt.getExamType() == ExamType.CLASS_TEST && !access.isAdmin(user)) {
+            Long moduleId = attempt.getAssessmentModuleId() == null ? attempt.getArchivedAssessmentModuleId() : attempt.getAssessmentModuleId();
+            if (moduleId == null || !modules.findById(moduleId).map(CourseModule::isExamOpen).orElse(false)) throw closedTest();
+        }
         return attempt;
     }
 
@@ -422,4 +431,6 @@ public class ClassTestService {
     private static LocalDateTime utcNow() { return LocalDateTime.now(ZoneOffset.UTC); }
     private static String courseTitle(Course course) { return course.getTitle() == null ? course.getName() : course.getTitle(); }
     private static ResponseStatusException bad(String message) { return new ResponseStatusException(HttpStatus.BAD_REQUEST, message); }
+    private static ResponseStatusException closedTest() { return new ResponseStatusException(HttpStatus.GONE,
+            "Sprawdzian został zamknięty. Egzamin i wyniki są teraz ukryte. Zapisane odpowiedzi zachowano."); }
 }

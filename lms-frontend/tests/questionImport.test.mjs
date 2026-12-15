@@ -26,10 +26,35 @@ test("new import and assessment copy has complete EN/ES translations with matchi
             assert.deepEqual(params(source), params(translations[language]), source);
         }
     }
-    for (const file of ["QuestionTextImport.jsx", "ClassTestAttemptAdmin.jsx", "ExamMistakeReview.jsx"]) {
+    for (const file of ["QuestionTextImport.jsx", "ClassTestAttemptAdmin.jsx", "ExamMistakeReview.jsx", "QuestionPoolActions.jsx"]) {
         const importer = readFileSync(new URL(`../src/components/${file}`, import.meta.url), "utf8");
         for (const [, source] of importer.matchAll(/\bt\("([^"\n]+)"/g)) assert.ok(UI_MESSAGES[source], source);
     }
+});
+
+test("bulk removal is visible outside the import and reset accordions", () => {
+    const page = readFileSync(new URL("../src/pages/AdminQuestionsPage.jsx", import.meta.url), "utf8");
+    const pool = readFileSync(new URL("../src/components/QuestionPoolActions.jsx", import.meta.url), "utf8");
+    const reset = readFileSync(new URL("../src/components/ClassTestAttemptAdmin.jsx", import.meta.url), "utf8");
+    assert.ok(page.indexOf("<QuestionPoolActions") < page.indexOf("<QuestionTextImport"));
+    assert.match(pool, /aria-label=\{t\("Zarządzanie pulą pytań"\)\}/);
+    assert.doesNotMatch(pool, /<details/);
+    assert.match(pool, /confirmation !== "USUŃ"/);
+    assert.match(pool, /settings\.activeAttempts > 0/);
+    assert.match(pool, /poolToken: settings\.poolToken/);
+    assert.match(pool, /if \(!approved \|\| !active\.current\) return/);
+    assert.doesNotMatch(reset, /clearPool|clearConfirmation/);
+});
+
+test("closing hides cached scores as well as history without waiting for a reload", () => {
+    const attempt = readFileSync(new URL("../src/pages/ExamAttemptPage.jsx", import.meta.url), "utf8");
+    const list = readFileSync(new URL("../src/pages/ExamsPage.jsx", import.meta.url), "utf8");
+    assert.match(attempt, /failure\?\.status !== 410/);
+    assert.match(attempt, /setUnavailable\(true\)/);
+    assert.match(attempt, /setAttempt\(null\)/);
+    assert.match(attempt, /window\.setInterval\(refresh, 5000\)/);
+    assert.match(list, /setHistory\(results \|\| \[\]\)/);
+    assert.match(list, /window\.setInterval\(refresh, 5000\)/);
 });
 
 test("student page uses server-restored answers, an authoritative deadline and final confirmation", () => {

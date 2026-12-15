@@ -38,6 +38,15 @@ public interface ExamAttemptRepository extends JpaRepository<ExamAttempt, Long> 
 
     List<ExamAttempt> findByUserIdOrderByStartedAtDesc(Long userId);
 
+    @Query("""
+            select a from ExamAttempt a where a.user.id = :userId and (
+                :administrator = true or a.examType <> com.twojlogin.lms.entity.ExamType.CLASS_TEST
+                or exists (select m.id from CourseModule m
+                    where m.id = coalesce(a.assessmentModuleId, a.archivedAssessmentModuleId) and m.examOpen = true)
+            ) order by a.startedAt desc
+            """)
+    List<ExamAttempt> findVisibleHistory(@Param("userId") Long userId, @Param("administrator") boolean administrator);
+
     List<ExamAttempt> findByUserIdAndCourseIdAndStatusAndPassedTrueOrderByStartedAtDesc(
             Long userId,
             Long courseId,
