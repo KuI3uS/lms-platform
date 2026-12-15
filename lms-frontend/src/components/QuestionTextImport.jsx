@@ -6,6 +6,71 @@ import { useFeedback } from "../context/FeedbackContext";
 import { downloadQuestionTemplate, QUESTION_IMPORT_PROMPT } from "../utils/questionImport";
 import ClassTestAttemptAdmin from "./ClassTestAttemptAdmin";
 
+function ExamSettings({ moduleId, settings, busy, working, onSaved }) {
+    const { t } = useLocale();
+    const [draft, setDraft] = useState({});
+    const [saving, setSaving] = useState(false);
+    const [error, setError] = useState("");
+    const [saved, setSaved] = useState(false);
+    const count = draft.questionCount ?? settings.questionCount;
+    const minutes = draft.durationMinutes ?? settings.durationMinutes;
+    const maximum = Math.min(200, settings.poolSize);
+    const changed = Number(count) !== settings.questionCount || Number(minutes) !== settings.durationMinutes;
+
+    const edit = event => {
+        setDraft({ ...draft, [event.target.name]: event.target.value });
+        setSaved(false);
+        setError("");
+    };
+    const submit = async event => {
+        event.preventDefault();
+        if (busy || !changed || !maximum) return;
+        working(true);
+        setSaving(true);
+        setError("");
+        try {
+            const updated = await apiFetch(`/questions/module/${moduleId}/import/settings`, {
+                method: "PUT",
+                timeoutMs: 15000,
+                body: JSON.stringify({ questionCount: Number(count), durationMinutes: Number(minutes) }),
+            });
+            onSaved(updated);
+            setDraft({});
+            setSaved(true);
+        } catch (failure) {
+            setError(failure.message);
+        } finally {
+            setSaving(false);
+            working(false);
+        }
+    };
+
+    if (!maximum) return <p className="text-sm text-amber-200">{t("Najpierw zaimportuj prywatną pulę sprawdzianu.")}</p>;
+    const inputClass = "mt-1 block w-full rounded-lg border border-slate-500 bg-slate-950 px-3 py-2 text-base text-white focus:border-teal-300";
+    return <form onSubmit={submit} className="space-y-3 border-y border-teal-300/30 py-4">
+        <h3 className="font-semibold">{t("Ustawienia nowych podejść")}</h3>
+        <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_auto]">
+            <label className="text-sm">{t("Pytania losowane dla ucznia")} (1–{maximum})
+                <input type="number" name="questionCount" required min="1" max={maximum} step="1"
+                    value={count} disabled={busy} onChange={edit} className={inputClass} />
+            </label>
+            <label className="text-sm">{t("Czas sprawdzianu (minuty)")} (5–180)
+                <input type="number" name="durationMinutes" required min="5" max="180" step="1"
+                    value={minutes} disabled={busy} onChange={edit} className={inputClass} />
+            </label>
+            <button type="submit" disabled={busy || !changed} className="rounded-lg bg-teal-200 px-4 py-2 font-semibold text-slate-950 disabled:opacity-60">
+                {saving ? t("Przetwarzanie…") : t("Zapisz ustawienia")}
+            </button>
+        </div>
+        <p className="text-sm">{t("Zmiany dotyczą tylko nowych podejść. Rozpoczęte zachowują swój czas, pytania i odpowiedzi.")}</p>
+        {Number(count) === settings.poolSize && <p className="text-sm text-amber-200" role="alert">
+            {t("Cała pula wystarczy tylko na jeden unikalny zestaw. Dla klasy wybierz mniej pytań lub powiększ pulę.")}
+        </p>}
+        {error && <p role="alert" className="text-sm text-red-200">{t(error)}</p>}
+        {saved && <p role="status" className="text-sm font-semibold text-teal-200">{t("Zapisano ustawienia sprawdzianu.")}</p>}
+    </form>;
+}
+
 export default function QuestionTextImport({ moduleId, revision, disabled, onImported, onBusy }) {
     const { t } = useLocale();
     const { confirm } = useFeedback();
@@ -24,12 +89,16 @@ export default function QuestionTextImport({ moduleId, revision, disabled, onImp
     useEffect(() => {
         if (!moduleId) return undefined;
         let active = true;
-        apiFetch(`/questions/module/${moduleId}/import/settings`).then(data => { if (active) setSettings(data); }).catch(failure => { if (active) setError(failure.message); });
+        apiFetch(`/questions/module/${moduleId}/import/settings`, { cache: "no-store", timeoutMs: 15000 })
+            .then(data => { if (active) setSettings(data); })
+            .catch(failure => { if (active) setError(failure.message); });
         return () => { active = false; };
     }, [moduleId, revision]);
     const invalidate = () => { setPreview(null); setSuccess(""); setError(""); };
     const working = value => { setBusy(value); onBusy(value); };
-    const payload = () => ({ text, classroomExam, questionCount: Number(questionCount), durationMinutes: Number(durationMinutes) });
+    const payload = () => settings?.classroomExam
+        ? { text, classroomExam: true, questionCount: settings.questionCount, durationMinutes: settings.durationMinutes }
+        : { text, classroomExam, questionCount: Number(questionCount), durationMinutes: Number(durationMinutes) };
 
     const loadFile = async event => {
         const file = event.target.files?.[0];
@@ -66,9 +135,19 @@ export default function QuestionTextImport({ moduleId, revision, disabled, onImp
         <div><h2 className="flex items-center gap-3 text-2xl font-bold"><BsUpload aria-hidden="true" />{t("Import pytań TXT")}</h2>
             <p className="mt-2 text-sm leading-6 text-slate-300">{t("Wczytaj jeden plik, np. 200 pytań z odpowiedziami A–D. Najpierw sprawdzisz podgląd, potem zapiszesz całą pulę. Import nie nadpisuje istniejących pytań.")}</p></div>
         {settings?.classroomExam && <div className="space-y-3 rounded-xl border border-teal-500/60 bg-teal-950 p-4">
-            <p className="font-semibold">{t(settings.open ? "Sprawdzian udostępniony uczniom" : "Sprawdzian zamknięty — ukryty dla uczniów")}</p>
+            <p className="font-semibold">{t(!settings.open ? "Sprawdzian zamknięty — ukryty dla uczniów"
+                : settings.coursePublished === false ? "Sprawdzian niewidoczny — kurs jest szkicem"
+                : settings.reviewPublished ? "Omówienie — tylko dla osób z podejściem"
+                : "Sprawdzian otwarty dla uprawnionych uczniów")}</p>
+            {settings.coursePublished === false && <p role="alert" className="text-sm text-amber-200">{t("Kurs jest szkicem. Opublikuj kurs przed udostępnieniem sprawdzianu.")}</p>}
+            {settings.contentLanguage && <p className="text-sm">{t("Uczeń: Egzaminy INF → Sprawdziany. Język strony: {lang}.", { lang: settings.contentLanguage.toUpperCase() })}</p>}
+            {settings.requiresAccess && <p className="text-sm">{t("Wymagany jest aktywny dostęp do płatnego kursu.")}</p>}
+            {settings.requiredLevel && <p className="text-sm">{t("Wymagany odblokowany poziom: {level}.", { level: settings.requiredLevel })}</p>}
+            {settings.open && settings.reviewPublished && <p className="text-sm">{t("Aby wpuścić nowych uczniów, wybierz „Ukryj błędy” w panelu podejść.")}</p>}
             <p className="text-sm">{t("Pula: {pool} · Pytania: {count} · Czas: {minutes} min", { pool: settings.poolSize, count: settings.questionCount, minutes: settings.durationMinutes })}</p>
-            <button type="button" disabled={busy} className="rounded-lg border border-teal-300 px-4 py-2 font-semibold" onClick={async () => {
+            <ExamSettings moduleId={moduleId} settings={settings} busy={busy} working={working}
+                onSaved={updated => { invalidate(); setSettings(updated); }} />
+            <button type="button" disabled={busy || (!settings.open && settings.coursePublished === false)} className="rounded-lg border border-teal-300 px-4 py-2 font-semibold disabled:opacity-50" onClick={async () => {
                 working(true); setError("");
                 try { setSettings(await apiFetch(`/questions/module/${moduleId}/import/availability`, { method: "PUT", body: JSON.stringify({ open: !settings.open }) })); await onImported(); }
                 catch (failure) { setError(failure.message); }
@@ -76,7 +155,8 @@ export default function QuestionTextImport({ moduleId, revision, disabled, onImp
             }}>{t(settings.open ? "Zamknij sprawdzian" : "Udostępnij sprawdzian uczniom")}</button>
             <p className="text-sm">{t("Zamknięcie ukrywa uczniom cały sprawdzian, jego wynik, historię i omówienie. Blokuje także pracę przez bezpośredni link. Odpowiedzi i wyniki pozostają u administratora; czas rozpoczętych prób nie jest zerowany.")}</p>
         </div>}
-        {settings?.classroomExam && <ClassTestAttemptAdmin key={`${moduleId}-${settings.open}`} moduleId={moduleId} disabled={busy} onBusy={working} />}
+        {settings?.classroomExam && <ClassTestAttemptAdmin key={`${moduleId}-${settings.open}`} moduleId={moduleId} disabled={busy} onBusy={working}
+            onReviewChange={reviewPublished => setSettings(current => ({ ...current, reviewPublished }))} />}
         <div className="flex flex-wrap gap-3">
             <button type="button" className="rounded-lg border border-slate-600 px-4 py-2 text-sm" onClick={downloadQuestionTemplate}><BsDownload className="mr-2 inline" aria-hidden="true" />{t("Pobierz wzór TXT")}</button>
             <button type="button" className="rounded-lg border border-slate-600 px-4 py-2 text-sm" onClick={async () => { try { await navigator.clipboard.writeText(QUESTION_IMPORT_PROMPT); setCopied(true); } catch { setError("Nie udało się skopiować promptu."); } }}><BsClipboard className="mr-2 inline" aria-hidden="true" />{copied ? t("Skopiowano") : t("Skopiuj prompt do pytań")}</button>
@@ -84,6 +164,7 @@ export default function QuestionTextImport({ moduleId, revision, disabled, onImp
         <label className="block text-sm font-semibold">{t("Plik z pytaniami (.txt)")}<input type="file" accept=".txt,text/plain" disabled={busy || !moduleId} onChange={loadFile} className="mt-2 block w-full rounded-lg border border-slate-600 p-3 text-sm" /></label>
         {fileName && <p className="break-all text-sm text-slate-300">{fileName}</p>}
         <label className="block text-sm font-semibold">{t("Treść pliku — możesz też wkleić tekst")}<textarea value={text} disabled={busy || !moduleId} onChange={event => { setText(event.target.value); setFileName(""); invalidate(); }} maxLength={1_000_000} spellCheck={false} className="mt-2 min-h-48 w-full rounded-xl border border-slate-600 bg-slate-900 p-4 font-mono text-sm" /></label>
+        {!settings?.classroomExam && <>
         <label className="flex items-start gap-3 text-sm font-semibold"><input type="checkbox" checked={classroomExam} disabled={busy} onChange={event => { setClassroomExam(event.target.checked); invalidate(); }} className="mt-1 accent-teal-500" /><span>{t("Utwórz sprawdzian: jedno podejście, prywatna pula pytań")}</span></label>
         {classroomExam && <div className="grid gap-4 sm:grid-cols-2">
             <label className="text-sm">{t("Pytania losowane dla ucznia")}<input type="number" min="1" max="200" value={questionCount} disabled={busy} onChange={event => { setQuestionCount(event.target.value); invalidate(); }} className="mt-2 w-full rounded-lg border border-slate-600 bg-slate-900 p-3" /></label>
@@ -91,6 +172,7 @@ export default function QuestionTextImport({ moduleId, revision, disabled, onImp
         </div>}
         <p className="text-sm leading-6 text-slate-300">{t("W trybie sprawdzianu uczeń może poprawiać zaznaczenia do wysłania lub końca czasu. Potem widzi tylko wynik, bez klucza odpowiedzi i bez kolejnej próby. Użyj osobnego modułu na pulę sprawdzianu.")}</p>
         <p className="text-sm text-slate-300">{t("Nowy sprawdzian pozostaje zamknięty po imporcie. Udostępnisz go osobnym przyciskiem, kiedy klasa będzie gotowa.")}</p>
+        </>}
         {classroomExam && <p className="text-sm leading-6 text-amber-200">{t("Zasada opuszczania ekranu: dwa ostrzeżenia, trzecie przerywa podejście i blokuje sprawdziany na 60 minut. Tylko tak przerwane podejście można ponowić po przerwie. To nie jest pełna blokada innych aplikacji.")}</p>}
         <button type="button" disabled={busy || !moduleId || !text.trim()} onClick={check} className="rounded-lg bg-teal-600 px-5 py-3 font-semibold text-white disabled:opacity-40">{busy ? t("Przetwarzanie…") : t("Sprawdź plik i pokaż podgląd")}</button>
         {error && <p role="alert" className="rounded-lg border border-red-400/40 bg-red-950 p-4 text-red-100">{t(error)}</p>}

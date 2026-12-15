@@ -15,6 +15,20 @@ public interface ExamAttemptRepository extends JpaRepository<ExamAttempt, Long> 
     @Query("select a from ExamAttempt a where a.publicId = :id")
     Optional<ExamAttempt> findForUpdate(@Param("id") String id);
 
+    // The status timer only needs the attempt and course title. An overdue attempt
+    // must instead be re-read under the same locks as a submission before grading.
+    @Query("""
+            select a from ExamAttempt a join fetch a.course
+            where a.publicId = :id and a.user.id = :owner
+              and a.examType = com.twojlogin.lms.entity.ExamType.CLASS_TEST
+              and (a.status <> com.twojlogin.lms.entity.ExamAttemptStatus.IN_PROGRESS or a.expiresAt > :now)
+              and exists (select m.id from CourseModule m
+                          where m.id = coalesce(a.assessmentModuleId, a.archivedAssessmentModuleId)
+                            and m.examOpen = true)
+            """)
+    Optional<ExamAttempt> findOpenTestStatus(@Param("id") String id, @Param("owner") Long owner,
+                                             @Param("now") java.time.LocalDateTime now);
+
     Optional<ExamAttempt> findByUserIdAndAssessmentModuleId(Long userId, Long moduleId);
     long countByAssessmentModuleIdAndStatus(Long moduleId, ExamAttemptStatus status);
 
@@ -39,7 +53,7 @@ public interface ExamAttemptRepository extends JpaRepository<ExamAttempt, Long> 
     List<ExamAttempt> findByUserIdOrderByStartedAtDesc(Long userId);
 
     @Query("""
-            select a from ExamAttempt a where a.user.id = :userId and (
+            select a from ExamAttempt a join fetch a.course where a.user.id = :userId and (
                 :administrator = true or a.examType <> com.twojlogin.lms.entity.ExamType.CLASS_TEST
                 or exists (select m.id from CourseModule m
                     where m.id = coalesce(a.assessmentModuleId, a.archivedAssessmentModuleId) and m.examOpen = true)

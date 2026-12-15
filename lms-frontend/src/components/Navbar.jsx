@@ -145,7 +145,7 @@ export default function Navbar({ onMenuClick }) {
             refresh({ force: true });
         };
         refresh();
-        const refreshTimer = window.setInterval(refresh, 30000);
+        const refreshTimer = window.setInterval(refreshVisible, 60000);
         document.addEventListener("visibilitychange", refreshVisible);
         window.addEventListener("eduhub:stats-changed", refreshStats);
         return () => {

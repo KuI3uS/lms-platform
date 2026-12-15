@@ -13,6 +13,10 @@ public class QuestionImportController {
     public QuestionImportController(QuestionImportService service) { this.service = service; }
     @GetMapping("/settings")
     public Settings settings(@PathVariable Long moduleId) { return service.settings(moduleId); }
+    @PutMapping("/settings")
+    public Settings updateSettings(@PathVariable Long moduleId, @RequestBody UpdateSettings request) {
+        return service.updateSettings(moduleId, request);
+    }
     @PutMapping("/availability")
     public Settings availability(@PathVariable Long moduleId, @RequestBody Availability request) { return service.availability(moduleId, request); }
     @PostMapping("/preview")

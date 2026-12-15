@@ -25,21 +25,47 @@ public class QuestionImportService {
     @Transactional(readOnly = true)
     public Settings settings(Long moduleId) {
         CourseModule module = modules.findById(moduleId).orElseThrow(() -> bad("Nie znaleziono modułu."));
+        return settings(module, questions.countByModuleIdAndExamOnlyTrueAndRetiredFalse(moduleId));
+    }
+
+    private Settings settings(CourseModule module, int size) {
+        Course course = module.getCourse();
         return new Settings(module.isSingleAttemptExam(), module.isExamOpen(), module.getExamQuestionCount(),
-                module.getExamDurationMinutes(), (int) questions.findByModuleId(moduleId).stream().filter(q -> q.isExamOnly() && !q.isRetired()).count());
+                module.getExamDurationMinutes(), size, course.isPublished(), course.getContentLanguage(),
+                course.getBillingMode() != CourseBillingMode.FREE,
+                "LANGUAGE".equals(course.getCategory()) ? module.getCefrLevel() : null, module.isExamReviewPublished());
+    }
+
+    @Transactional
+    public Settings updateSettings(Long moduleId, UpdateSettings request) {
+        // Use the same lock as start(): each new attempt snapshots one complete pair of settings.
+        CourseModule module = modules.findForExamUpdate(moduleId).orElseThrow(() -> bad("Nie znaleziono modułu."));
+        if (!module.isSingleAttemptExam()) throw bad("Najpierw zaimportuj prywatną pulę sprawdzianu.");
+        if (request == null || request.questionCount() == null || request.durationMinutes() == null)
+            throw bad("Podaj liczbę pytań i czas sprawdzianu.");
+        var errors = settingsErrors(request.questionCount(), request.durationMinutes());
+        if (!errors.isEmpty()) throw bad(errors.get(0));
+        int size = questions.countByModuleIdAndExamOnlyTrueAndRetiredFalse(moduleId);
+        if (request.questionCount() > size) throw bad("Pula sprawdzianu ma za mało pytań.");
+        module.setExamQuestionCount(request.questionCount());
+        module.setExamDurationMinutes(request.durationMinutes());
+        modules.save(module);
+        return settings(module, size);
     }
 
     @Transactional
     public Settings availability(Long moduleId, Availability request) {
         CourseModule module = modules.findForExamUpdate(moduleId).orElseThrow(() -> bad("Nie znaleziono modułu."));
         if (request == null || !module.isSingleAttemptExam()) throw bad("Najpierw zaimportuj prywatną pulę sprawdzianu.");
-        int size = (int) questions.findByModuleId(moduleId).stream().filter(q -> q.isExamOnly() && !q.isRetired()).count();
+        int size = questions.countByModuleIdAndExamOnlyTrueAndRetiredFalse(moduleId);
+        if (request.open() && !module.getCourse().isPublished())
+            throw bad("Kurs jest szkicem. Opublikuj kurs przed udostępnieniem sprawdzianu.");
         if (request.open() && size < module.getExamQuestionCount()) throw bad("Pula sprawdzianu ma za mało pytań.");
         module.setExamOpen(request.open());
         // Reopening never keeps the key visible for the next group. Previously read answers cannot be "unseen".
         if (request.open()) module.setExamReviewPublished(false);
         modules.save(module);
-        return new Settings(true, module.isExamOpen(), module.getExamQuestionCount(), module.getExamDurationMinutes(), size);
+        return settings(module, size);
     }
 
     @Transactional(readOnly = true)
@@ -76,7 +102,7 @@ public class QuestionImportService {
             added.add(question);
         }
         questions.saveAll(added);
-        if (Boolean.TRUE.equals(request.classroomExam())) {
+        if (Boolean.TRUE.equals(request.classroomExam()) && !module.isSingleAttemptExam()) {
             module.setSingleAttemptExam(true);
             module.setExamQuestionCount(questionCount(request));
             module.setExamDurationMinutes(duration(request));
@@ -91,8 +117,7 @@ public class QuestionImportService {
         var parsed = QuestionTextParser.parse(request.text());
         List<String> errors = new ArrayList<>(parsed.errors());
         if (Boolean.TRUE.equals(request.classroomExam())) {
-            if (questionCount(request) < 1 || questionCount(request) > 200) errors.add("Sprawdzian może zawierać od 1 do 200 pytań.");
-            if (duration(request) < 5 || duration(request) > 180) errors.add("Czas sprawdzianu musi wynosić od 5 do 180 minut.");
+            if (!module.isSingleAttemptExam()) errors.addAll(settingsErrors(questionCount(request), duration(request)));
             if (existing.stream().anyMatch(question -> !question.isExamOnly()))
                 errors.add("Ten moduł zawiera pytania treningowe. Dla sprawdzianu wybierz osobny, pusty moduł, aby nie udostępnić jego puli w treningu.");
         }
@@ -114,6 +139,12 @@ public class QuestionImportService {
                 parsed.questions(), List.copyOf(errors), subjects, token);
     }
 
+    private static List<String> settingsErrors(int count, int minutes) {
+        List<String> errors = new ArrayList<>();
+        if (count < 1 || count > 200) errors.add("Sprawdzian może zawierać od 1 do 200 pytań.");
+        if (minutes < 5 || minutes > 180) errors.add("Czas sprawdzianu musi wynosić od 5 do 180 minut.");
+        return errors;
+    }
     private static int questionCount(Request request) { return request.questionCount() == null ? 50 : request.questionCount(); }
     private static int duration(Request request) { return request.durationMinutes() == null ? 30 : request.durationMinutes(); }
     private static String fingerprint(Item item) {

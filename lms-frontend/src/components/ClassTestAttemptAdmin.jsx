@@ -3,7 +3,7 @@ import { apiFetch } from "../api/api";
 import { useLocale } from "../context/LocaleContext";
 import { useFeedback } from "../context/FeedbackContext";
 
-export default function ClassTestAttemptAdmin({ moduleId, disabled, onBusy }) {
+export default function ClassTestAttemptAdmin({ moduleId, disabled, onBusy, onReviewChange }) {
     const { t } = useLocale();
     const { confirm } = useFeedback();
     const active = useRef(true);
@@ -52,7 +52,11 @@ export default function ClassTestAttemptAdmin({ moduleId, disabled, onBusy }) {
             confirmLabel: t(review.published ? "Ukryj błędy" : "Opublikuj błędy"), danger: false })) return;
         if (!active.current) return;
         setBusy(true); onBusy(true); setError(""); setSuccess("");
-        try { setReview(await apiFetch(`/admin/class-tests/${moduleId}/review`, { method: "PUT", body: JSON.stringify({ published: !review.published }) })); }
+        try {
+            const updated = await apiFetch(`/admin/class-tests/${moduleId}/review`, { method: "PUT", body: JSON.stringify({ published: !review.published }) });
+            setReview(updated);
+            onReviewChange(updated.published);
+        }
         catch (failure) { setError(failure.message); }
         finally { setBusy(false); onBusy(false); }
     };

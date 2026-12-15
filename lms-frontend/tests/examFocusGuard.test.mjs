@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createExamFocusGuard } from "../src/utils/examFocusGuard.js";
+import { pollExamData } from "../src/utils/examPolling.js";
 
 const settle = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
 function fixture(overrides = {}) {
@@ -84,4 +85,38 @@ test("a page initially in the background is armed only once it becomes active", 
     const f = fixture(); f.doc.visibilityState = "hidden"; f.doc.focused = false;
     const dispose = f.start(); f.hide(); await settle(); assert.equal(f.sent.length, 0);
     f.back(); f.hide(); await settle(); assert.equal(f.sent.length, 1); dispose();
+});
+
+test("a slow or failing history request never delays tests and polls cannot pile up", async () => {
+    const f = fixture();
+    const received = [];
+    let historyReads = 0, rejectHistory;
+    const opts = { win: f.win, doc: f.doc, receive: data => received.push(data), failed: () => received.push("error") };
+    const stopHistory = pollExamData({ ...opts, read: () => new Promise((_, reject) => {
+        historyReads++;
+        rejectHistory = reject;
+    }) });
+    const stopList = pollExamData({ ...opts, read: async () => "ready" });
+    await settle(); f.advance(5000); await settle();
+    assert.deepEqual(received, ["ready", "ready"]);
+    assert.equal(historyReads, 1);
+    rejectHistory(new Error("502")); await settle();
+    f.hide(); f.advance(20000); await settle();
+    assert.deepEqual(received, ["ready", "ready", "error"]);
+    f.back(); await settle();
+    assert.equal(historyReads, 2);
+    assert.equal(received.at(-1), "ready");
+    stopList(); stopHistory();
+    rejectHistory(new Error("aborted")); f.advance(5000); await settle();
+    assert.equal(received.length, 4);
+});
+
+test("the focus guard observes a teacher closing the test on the first status tick", async () => {
+    let closed = 0;
+    const f = fixture({ read: async () => { throw { status: 410 }; },
+        onUnavailable: error => { if (error.status === 410) closed++; return true; } });
+    const stop = f.start();
+    f.advance(5000); await settle(); assert.equal(closed, 1);
+    f.advance(5000); await settle(); assert.equal(closed, 1);
+    stop();
 });

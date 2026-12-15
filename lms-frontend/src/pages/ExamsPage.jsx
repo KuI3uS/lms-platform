@@ -15,6 +15,7 @@ import { apiFetch } from "../api/api";
 import { getCourseCover } from "../utils/courseCover";
 import { courseCatalogPath, courseMatchesLanguage } from "../utils/courseContentLanguage";
 import { useFeedback } from "../context/FeedbackContext";
+import { pollExamData } from "../utils/examPolling";
 
 function errorMessage(error) {
     try {
@@ -42,40 +43,61 @@ function ExamsContent() {
     const { confirm } = useFeedback();
     const navigate = useNavigate();
     const [courses, setCourses] = useState([]);
-    const [history, setHistory] = useState([]);
-    const [classTests, setClassTests] = useState([]);
+    const [history, setHistory] = useState(null);
+    const [classTests, setClassTests] = useState(null);
+    const [listFailed, setListFailed] = useState(false);
+    const [historyFailed, setHistoryFailed] = useState(false);
     const [languagePaths, setLanguagePaths] = useState({});
     const [settings, setSettings] = useState({});
     const [loading, setLoading] = useState(true);
+    const [catalogFailed, setCatalogFailed] = useState(false);
     const [startingId, setStartingId] = useState(null);
     const [error, setError] = useState("");
+
+    useEffect(() => pollExamData({
+        read: options => apiFetch(`/exams/class-tests?lang=${language}`, options),
+        receive: tests => {
+            if (!Array.isArray(tests)) throw new Error("Invalid test list");
+            setClassTests(tests);
+            setListFailed(false);
+        },
+        failed: () => setListFailed(true)
+    }), [language]);
+
+    useEffect(() => pollExamData({
+        read: options => apiFetch("/exams/history/my", options),
+        receive: results => {
+            if (!Array.isArray(results)) throw new Error("Invalid history");
+            setHistory(results);
+            setHistoryFailed(false);
+        },
+        failed: () => {
+            setHistory(null);
+            setHistoryFailed(true);
+        }
+    }), []);
 
     useEffect(() => {
         let active = true;
 
         async function load() {
             try {
-                const [courseData, historyData, classTestData] = await Promise.all([
-                    apiFetch(courseCatalogPath("/courses/my", language)),
-                    apiFetch("/exams/history/my"),
-                    apiFetch(`/exams/class-tests?lang=${language}`)
-                ]);
+                const courseData = await apiFetch(courseCatalogPath("/courses/my", language), { timeoutMs: 15000 });
                 if (!active) return;
 
                 const list = (courseData || []).filter(course => courseMatchesLanguage(course, language));
+                setCourses(list);
                 const languageCourses = list.filter((course) => course.category === "LANGUAGE");
-                const paths = await Promise.all(languageCourses.map(async (course) => [
+                const paths = await Promise.allSettled(languageCourses.map(async (course) => [
                     course.id,
-                    await apiFetch(`/language-paths/course/${course.id}`)
+                    await apiFetch(`/language-paths/course/${course.id}`, { timeoutMs: 15000 })
                 ]));
                 if (!active) return;
 
-                setCourses(list);
-                setHistory(historyData || []);
-                setClassTests(classTestData || []);
-                setLanguagePaths(Object.fromEntries(paths));
-            } catch (loadError) {
-                if (active) setError(errorMessage(loadError));
+                setLanguagePaths(Object.fromEntries(paths.filter(p => p.status === "fulfilled").map(p => p.value)));
+                setCatalogFailed(paths.some(p => p.status === "rejected"));
+            } catch {
+                if (active) setCatalogFailed(true);
             } finally {
                 if (active) setLoading(false);
             }
@@ -85,17 +107,6 @@ function ExamsContent() {
         return () => {
             active = false;
         };
-    }, [language]);
-
-    useEffect(() => {
-        let active = true;
-        const refresh = () => {
-            Promise.all([apiFetch(`/exams/class-tests?lang=${language}`, { cache: "no-store" }), apiFetch("/exams/history/my", { cache: "no-store" })])
-                .then(([tests, results]) => { if (active) { setClassTests(tests || []); setHistory(results || []); } }).catch(() => {});
-        };
-        const timer = window.setInterval(refresh, 5000);
-        window.addEventListener("focus", refresh);
-        return () => { active = false; window.clearInterval(timer); window.removeEventListener("focus", refresh); };
     }, [language]);
 
     const changeSetting = (courseId, field, value) => {
@@ -134,14 +145,6 @@ function ExamsContent() {
         }
     };
 
-    if (loading) {
-        return (
-            <div className="flex min-h-[55vh] items-center justify-center">
-                <div className="h-12 w-12 animate-spin rounded-full border-4 border-violet-400 border-t-transparent" />
-            </div>
-        );
-    }
-
     return (
         <div className="product-page product-exams space-y-7">
             <WorkspacePageHeader title={t("Egzaminy")} description={t("Wybierz kurs, ustaw liczbę pytań i sprawdź swoją wiedzę. Historia podejść zostaje zapisana.")} />
@@ -152,7 +155,9 @@ function ExamsContent() {
                 </div>
             )}
 
-            {classTests.length > 0 && <section aria-label={t("Sprawdziany — jedno podejście")}>
+            {listFailed ? <p role="alert" className="rounded-lg bg-amber-50 p-4 text-amber-950">{t("Nie udało się odświeżyć sprawdzianów. Ponawiam połączenie…")}</p>
+                : classTests === null && <p role="status">{t("Wczytywanie sprawdzianów…")}</p>}
+            {classTests?.length > 0 && <section aria-label={t("Sprawdziany — jedno podejście")}>
                 <h2 className="text-2xl font-semibold">{t("Sprawdziany — jedno podejście")}</h2>
                 <p className="mt-2 text-sm text-slate-600">{t("Czas i liczbę pytań ustala administrator. Odświeżenie nie resetuje czasu ani zestawu.")}</p>
                 <div className="mt-5 grid gap-5 xl:grid-cols-2">{classTests.map(test => <article key={test.moduleId} className="space-y-4 rounded-xl border border-teal-300 bg-white p-6">
@@ -174,7 +179,8 @@ function ExamsContent() {
 
             <section>
                 <h2 className="text-2xl font-semibold">{t("Dostępne egzaminy")}</h2>
-                {courses.length === 0 ? (
+                {catalogFailed && <p role="alert">{t("Nie udało się wczytać wszystkich egzaminów treningowych.")}</p>}
+                {loading ? <Spinner /> : courses.length === 0 ? (!catalogFailed &&
                     <div className="mt-6 rounded-xl border border-dashed border-slate-200 p-10 text-center text-slate-600">{t("Najpierw aktywuj kurs w katalogu, aby rozpocząć egzamin.")}</div>
                 ) : (
                     <div className="mt-6 grid gap-6 xl:grid-cols-2">
@@ -202,7 +208,8 @@ function ExamsContent() {
 
             <section>
                 <h2 className="text-2xl font-semibold">{t("Historia egzaminów")}</h2>
-                {history.length === 0 ? (
+                {historyFailed ? <p role="alert">{t("Historia jest chwilowo niedostępna. Ponawiam połączenie…")}</p>
+                : history === null ? <Spinner /> : history.length === 0 ? (
                     <p className="mt-5 rounded-xl border border-slate-200 bg-white p-8 text-slate-600">{t("Nie masz jeszcze zakończonych podejść.")}</p>
                 ) : (
                     <div className="mt-5 space-y-3">

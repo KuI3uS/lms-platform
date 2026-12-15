@@ -12,7 +12,7 @@ public interface CourseModuleRepository extends JpaRepository<CourseModule, Long
     @Query("select m from CourseModule m where m.id = :id")
     java.util.Optional<CourseModule> findForExamUpdate(@Param("id") Long id);
 
-    @Query("select m from CourseModule m join fetch m.course where m.singleAttemptExam = true order by m.id")
+    @Query("select m from CourseModule m join fetch m.course where m.singleAttemptExam = true and m.examOpen = true order by m.id")
     List<CourseModule> findClassTestModules();
     List<CourseModule> findByCourseId(Long courseId);
 

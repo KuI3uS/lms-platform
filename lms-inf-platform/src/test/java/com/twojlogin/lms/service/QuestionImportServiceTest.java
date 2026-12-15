@@ -27,6 +27,49 @@ class QuestionImportServiceTest {
         when(questions.saveAll(any())).thenAnswer(invocation -> { saved = invocation.getArgument(0); return saved; });
     }
     Request request(String token) { return new Request(source, true, 1, 30, token); }
+    @Test void settingsRejectMissingInvalidOrUnavailableValuesWithoutWriting() {
+        when(questions.countByModuleIdAndExamOnlyTrueAndRetiredFalse(7L)).thenReturn(150);
+        assertThrows(ResponseStatusException.class, () -> service.updateSettings(7L, new UpdateSettings(25, 30)));
+        module.setSingleAttemptExam(true);
+        assertThrows(ResponseStatusException.class, () -> service.updateSettings(7L, null));
+        for (var update : List.of(new UpdateSettings(null, 30), new UpdateSettings(45, null),
+                new UpdateSettings(0, 40), new UpdateSettings(151, 40),
+                new UpdateSettings(30, 4), new UpdateSettings(30, 181))) {
+            assertThrows(ResponseStatusException.class, () -> service.updateSettings(7L, update));
+        }
+        when(questions.countByModuleIdAndExamOnlyTrueAndRetiredFalse(7L)).thenReturn(400);
+        assertThrows(ResponseStatusException.class, () -> service.updateSettings(7L, new UpdateSettings(201, 60)));
+        assertEquals(50, module.getExamQuestionCount());
+        assertEquals(30, module.getExamDurationMinutes());
+        verify(modules, never()).save(any());
+    }
+
+    @Test void changingSettingsWhileClosedKeepsReviewAndSurvivesAdditionalImport() {
+        module.setSingleAttemptExam(true);
+        module.setExamReviewPublished(true);
+        when(questions.countByModuleIdAndExamOnlyTrueAndRetiredFalse(7L)).thenReturn(300);
+        var settings = service.updateSettings(7L, new UpdateSettings(200, 180));
+        assertFalse(settings.open());
+        assertTrue(settings.reviewPublished());
+        assertEquals(300, settings.poolSize());
+        var preview = service.preview(7L, request(null));
+        service.save(7L, request(preview.previewToken()));
+        assertEquals(200, service.settings(7L).questionCount());
+        assertEquals(180, service.settings(7L).durationMinutes());
+    }
+    @Test void draftCannotReportSuccessfulSharingAndMayAlwaysBeClosed() {
+        module.setSingleAttemptExam(true);
+        when(questions.countByModuleIdAndExamOnlyTrueAndRetiredFalse(7L)).thenReturn(200);
+        assertFalse(service.settings(7L).coursePublished());
+        assertThrows(ResponseStatusException.class, () -> service.availability(7L, new Availability(true)));
+        assertFalse(module.isExamOpen());
+        module.setExamOpen(true);
+        assertFalse(service.availability(7L, new Availability(false)).open());
+        module.getCourse().setPublished(true);
+        module.getCourse().setPrice(java.math.BigDecimal.TEN);
+        var settings = service.availability(7L, new Availability(true));
+        assertTrue(settings.open()); assertTrue(settings.requiresAccess());
+    }
     @Test void previewNeverWritesAndTheSaveIsPrivateAndIdempotent() {
         var preview = service.preview(7L, request(null));
         assertTrue(preview.errors().isEmpty()); assertEquals(1, preview.newQuestions());

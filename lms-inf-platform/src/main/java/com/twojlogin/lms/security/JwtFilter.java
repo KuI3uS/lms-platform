@@ -19,6 +19,7 @@ import java.io.IOException;
 @Component
 public class JwtFilter extends OncePerRequestFilter {
 
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(JwtFilter.class);
     private final JwtService jwtService;
     private final UserDetailsService userDetailsService;
     private final AuthCookieService cookieService;
@@ -43,6 +44,7 @@ public class JwtFilter extends OncePerRequestFilter {
 
         if (
                 request.getMethod().equals("OPTIONS") ||
+                        (request.getMethod().equals("GET") && path.equals("/api/health")) ||
                         path.equals("/api/tutoring/book") ||
                         path.equals("/api/tutoring/available") ||
                         isPublicAuthEndpoint(path)
@@ -86,9 +88,21 @@ public class JwtFilter extends OncePerRequestFilter {
                     }
                 }
 
-            } catch (Exception e) {
+            } catch (io.jsonwebtoken.JwtException | IllegalArgumentException
+                     | org.springframework.security.core.userdetails.UsernameNotFoundException e) {
                 SecurityContextHolder.clearContext();
                 cookieService.clearSession(response);
+            } catch (RuntimeException unavailable) {
+                // A failed lookup isn't evidence of an invalid token. Deny this request
+                // without clearing the session of every open tab.
+                SecurityContextHolder.clearContext();
+                LOG.warn("Session verification unavailable: {}", unavailable.getClass().getSimpleName());
+                response.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+                response.setHeader("Cache-Control", "no-store");
+                response.setContentType("application/json");
+                response.setCharacterEncoding("UTF-8");
+                response.getWriter().write("{\"message\":\"Nie można teraz sprawdzić sesji. Spróbuj ponownie za chwilę.\"}");
+                return;
             }
         }
 

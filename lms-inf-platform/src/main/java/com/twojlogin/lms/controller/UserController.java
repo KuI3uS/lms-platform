@@ -150,6 +150,9 @@ public class UserController {
 
     @GetMapping("/me")
     public AuthenticatedUserDto me(Authentication authentication) {
+        if (authentication.getPrincipal() instanceof com.twojlogin.lms.security.CustomUserDetailsService.SessionUser principal) {
+            return principal.profile();
+        }
         User user = userRepository.findByEmail(authentication.getName()).orElseThrow();
         return AuthenticatedUserDto.from(user);
     }

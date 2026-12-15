@@ -208,7 +208,7 @@ class ClassTestServiceTest {
         assertEquals("SUBMITTED", service.available(auth, "pl").get(0).status());
         module.setExamOpen(false);
         when(access.isAdmin(user)).thenReturn(true);
-        assertEquals(1, service.available(auth, "pl").size());
+        assertTrue(service.available(auth, "pl").isEmpty());
         assertEquals(first.id(), service.getIfClassTest(first.id(), auth).orElseThrow().id());
     }
     @Test void listsCooldownAndRetakeAvailabilityUsingServerTime() {
@@ -220,8 +220,11 @@ class ClassTestServiceTest {
         service.focusEvent(first.id(), departure(), auth);
         var summary = service.available(auth, "pl").get(0);
         assertEquals("COOLDOWN", summary.status()); assertNotNull(summary.blockedUntil());
+        module.setExamQuestionCount(41); module.setExamDurationMinutes(45);
         user.setClassTestBlockedUntil(LocalDateTime.now(ZoneOffset.UTC).minusSeconds(1));
         assertEquals("RETRY_AVAILABLE", service.available(auth, "pl").get(0).status());
+        assertEquals(41, service.available(auth, "pl").get(0).questionCount());
+        assertEquals(45, service.available(auth, "pl").get(0).durationMinutes());
     }
     @Test void administratorCanResetOneStudentWithoutDeletingHistoryOrOpeningTheTest() {
         var first = service.start(9L, auth);

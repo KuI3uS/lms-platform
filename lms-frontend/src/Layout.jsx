@@ -60,13 +60,16 @@ export default function Layout() {
     }, [mobileMenuOpen]);
 
     useEffect(() => {
+        let pending = false;
         const heartbeat = () => {
-            if (document.visibilityState === "visible") {
-                apiFetch("/learning/heartbeat", { method: "POST" }).catch(() => {});
+            if (!pending && document.visibilityState === "visible") {
+                pending = true;
+                apiFetch("/learning/heartbeat", { method: "POST", timeoutMs: 12000 })
+                    .catch(() => {}).finally(() => { pending = false; });
             }
         };
         heartbeat();
-        const timer = window.setInterval(heartbeat, 15000);
+        const timer = window.setInterval(heartbeat, 30000);
         document.addEventListener("visibilitychange", heartbeat);
         return () => {
             window.clearInterval(timer);

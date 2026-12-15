@@ -32,6 +32,19 @@ test("new import and assessment copy has complete EN/ES translations with matchi
     }
 });
 
+test("existing test settings save independently of the TXT preview and the open/close control", () => {
+    const page = readFileSync(new URL("../src/components/QuestionTextImport.jsx", import.meta.url), "utf8");
+    const editor = page.slice(page.indexOf("function ExamSettings("), page.indexOf("export default function QuestionTextImport"));
+    assert.match(editor, /\/questions\/module\/\$\{moduleId\}\/import\/settings/);
+    assert.match(editor, /method: "PUT"/);
+    assert.match(editor, /questionCount: Number\(count\), durationMinutes: Number\(minutes\)/);
+    assert.match(editor, /Math.min\(200, settings.poolSize\)/);
+    assert.match(editor, /name="durationMinutes" required min="5" max="180"/);
+    assert.doesNotMatch(editor, /previewToken|settings\.open|\/availability/);
+    assert.match(page, /<ExamSettings moduleId=\{moduleId\}/);
+    assert.match(page, /onSaved=\{updated => \{ invalidate\(\); setSettings\(updated\); \}\}/);
+});
+
 test("bulk removal is visible outside the import and reset accordions", () => {
     const page = readFileSync(new URL("../src/pages/AdminQuestionsPage.jsx", import.meta.url), "utf8");
     const pool = readFileSync(new URL("../src/components/QuestionPoolActions.jsx", import.meta.url), "utf8");
@@ -52,9 +65,10 @@ test("closing hides cached scores as well as history without waiting for a reloa
     assert.match(attempt, /failure\?\.status !== 410/);
     assert.match(attempt, /setUnavailable\(true\)/);
     assert.match(attempt, /setAttempt\(null\)/);
-    assert.match(attempt, /window\.setInterval\(refresh, 5000\)/);
-    assert.match(list, /setHistory\(results \|\| \[\]\)/);
-    assert.match(list, /window\.setInterval\(refresh, 5000\)/);
+    assert.match(attempt, /pollExamData\(/);
+    assert.match(list, /setHistory\(results\)/);
+    assert.match(list, /setHistory\(null\)/);
+    assert.equal(list.match(/pollExamData\(/g).length, 2);
 });
 
 test("student page uses server-restored answers, an authoritative deadline and final confirmation", () => {

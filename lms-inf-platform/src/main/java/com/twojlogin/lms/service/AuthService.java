@@ -92,7 +92,7 @@ public class AuthService {
         emailService.sendVerificationEmail(user.getEmail(), token);
     }
 
-    @Transactional(readOnly = true)
+    // The repository closes its read transaction before the CPU-bound password check.
     public LoginResult login(LoginRequest request) {
         String email = normalizeEmail(request == null ? null : request.email);
         String password = request == null ? null : request.password;

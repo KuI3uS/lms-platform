@@ -9,6 +9,7 @@ import {
     BsTrophyFill
 } from "react-icons/bs";
 import { apiFetch } from "../api/api";
+import { pollExamData } from "../utils/examPolling";
 import { useFeedback } from "../context/FeedbackContext";
 import { useExamFocusGuard } from "../components/useExamFocusGuard.js";
 import ExamMistakeReview from "../components/ExamMistakeReview";
@@ -55,7 +56,8 @@ export default function ExamAttemptPage() {
     }, []);
     const focus = useExamFocusGuard({ attemptId,
         enabled: attempt?.examType === "CLASS_TEST" && attempt.status === "IN_PROGRESS",
-        initialCount: attempt?.tabSwitchCount || 0, limit: attempt?.focusLimit || 3, onClosed: onFocusClosed });
+        initialCount: attempt?.tabSwitchCount || 0, limit: attempt?.focusLimit || 3, onClosed: onFocusClosed,
+        onUnavailable: concealClosedTest });
     const focusBlocked = attempt?.examType === "CLASS_TEST" && focus.count >= (attempt.focusLimit || 3);
 
     const finishExam = useCallback(async () => {
@@ -116,15 +118,15 @@ export default function ExamAttemptPage() {
     }, [attemptId, concealClosedTest]);
 
     useEffect(() => {
-        if (attempt?.examType !== "CLASS_TEST") return undefined;
-        let active = true;
-        const refresh = () => apiFetch(`/exams/${attemptId}/focus-events`, { cache: "no-store" })
-            .then(result => { if (active && result.status !== "IN_PROGRESS") { submittedRef.current = true; setAttempt(result); } })
-            .catch(failure => { if (active) concealClosedTest(failure); });
-        const timer = window.setInterval(refresh, 5000);
-        window.addEventListener("focus", refresh);
-        return () => { active = false; window.clearInterval(timer); window.removeEventListener("focus", refresh); };
-    }, [attempt?.examType, attemptId, concealClosedTest]);
+        // While writing, the focus guard already checks the same endpoint.
+        if (attempt?.examType !== "CLASS_TEST" || attempt.status === "IN_PROGRESS") return undefined;
+        return pollExamData({
+            immediate: false,
+            read: options => apiFetch(`/exams/${attemptId}/focus-events`, options),
+            receive: result => { if (result.status !== "IN_PROGRESS") setAttempt(result); },
+            failed: concealClosedTest
+        });
+    }, [attempt?.examType, attempt?.status, attemptId, concealClosedTest]);
 
     useEffect(() => {
         if (attempt?.status !== "IN_PROGRESS") return undefined;

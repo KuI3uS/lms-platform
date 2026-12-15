@@ -1,6 +1,8 @@
+import { pollExamData } from "./examPolling.js";
+
 /** Browser activity signals are advisory, not a way to identify another app or URL. */
 export function createExamFocusGuard({ doc, win, storage, attemptId, initialCount = 0, limit = 3,
-    send, read, onUpdate, onClosed, uuid = () => win.crypto.randomUUID() }) {
+    send, read, onUpdate, onClosed, onUnavailable, uuid = () => win.crypto.randomUUID() }) {
     const key = `eduhub-exam-focus:${attemptId}`;
     let queue = [];
     try {
@@ -32,7 +34,8 @@ export function createExamFocusGuard({ doc, win, storage, attemptId, initialCoun
                 persist(); update(false);
                 if (closed && !disposed) onClosed(result);
             }
-        } catch {
+        } catch (error) {
+            if (!disposed && onUnavailable?.(error)) { closed = true; return; }
             update(true);
             if (!disposed) retryTimer = win.setTimeout(() => { retryTimer = undefined; flush(); }, 3000);
         } finally { sending = false; }
@@ -56,26 +59,26 @@ export function createExamFocusGuard({ doc, win, storage, attemptId, initialCoun
         blurTimer = win.setTimeout(() => { if (!doc.hasFocus()) leave("BLUR"); }, 1000);
     };
     const pagehide = () => leave("PAGEHIDE");
-    const poll = async () => {
-        if (!read || sending || queue.length || closed || disposed) return;
-        try {
-            const result = await read();
-            if (disposed || closed) return;
+    const stopPolling = read && pollExamData({
+        doc, win, immediate: false,
+        read: options => closed || sending || queue.length ? null : read(options),
+        receive: result => {
+            if (!result || closed) return;
             count = Math.max(count, result.tabSwitchCount || 0);
             if (result.status !== "IN_PROGRESS") { closed = true; queue = []; persist(); onClosed(result); }
             update(false);
-        } catch { /* Answer autosave and the event queue show connection failures separately. */ }
-    };
+        },
+        failed: error => { if (onUnavailable?.(error)) closed = true; }
+    });
     doc.addEventListener("visibilitychange", visibility);
     win.addEventListener("blur", blur);
     win.addEventListener("focus", returnToExam);
     win.addEventListener("online", returnToExam);
     win.addEventListener("pagehide", pagehide);
-    const pollTimer = win.setInterval(poll, 10000);
     update(false); flush();
     return () => {
         disposed = true; win.clearTimeout(blurTimer); win.clearTimeout(retryTimer);
-        win.clearInterval(pollTimer);
+        stopPolling?.();
         doc.removeEventListener("visibilitychange", visibility);
         win.removeEventListener("blur", blur);
         win.removeEventListener("focus", returnToExam);

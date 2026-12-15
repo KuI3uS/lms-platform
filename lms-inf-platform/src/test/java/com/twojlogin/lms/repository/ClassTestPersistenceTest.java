@@ -41,6 +41,76 @@ class ClassTestPersistenceTest {
         when(access.isAdmin(any(User.class))).thenAnswer(call -> call.<User>getArgument(0).getRole() == Role.ADMIN);
         when(access.requireModuleAccess(module.getId(), auth)).thenReturn(module);
     }
+    @Test void publishingMakesTheTestVisibleToEligibleStudentsUntilClosed() {
+        String text = "PYTANIE 1\nCo robi DNS?\nA. Rozwiązuje nazwy\nB. Drukuje\nC. Formatuje\nD. Edytuje\nPOPRAWNA: A\n";
+        Long id = module.getId();
+        var preview = imports.preview(id, new Request(text, true, 1, 40, null));
+        imports.save(id, new Request(text, true, 1, 40, preview.previewToken()));
+        when(access.hasAccess(any(), any())).thenReturn(true);
+        when(access.hasLevelAccess(any(), any())).thenReturn(true);
+        assertTrue(tests.available(auth, "pl").isEmpty());
+        var settings = imports.availability(id, new Availability(true));
+        assertTrue(settings.coursePublished());
+        assertEquals("pl", settings.contentLanguage());
+        assertFalse(settings.requiresAccess());
+        assertEquals(1, settings.poolSize());
+        entityManager.flush(); entityManager.clear();
+        assertEquals("READY", tests.available(auth, "pl").get(0).status());
+        assertTrue(tests.available(auth, "en").isEmpty());
+        var first = tests.start(id, auth);
+        entityManager.flush(); entityManager.clear();
+        assertEquals(first.id(), tests.available(auth, "pl").get(0).attemptId());
+        assertTrue(attempts.findOpenTestStatus(first.id(), student.getId() + 1, LocalDateTime.now(ZoneOffset.UTC)).isEmpty());
+        assertTrue(attempts.findOpenTestStatus(first.id(), student.getId(), first.expiresAt()).isEmpty());
+        var snapshot = tests.focusStatus(first.id(), auth);
+        assertEquals(first.id(), snapshot.id());
+        assertTrue(snapshot.questions().isEmpty());
+        assertTrue(snapshot.savedAnswers().isEmpty());
+        assertFalse(org.hibernate.Hibernate.isInitialized(attempts.findByPublicId(first.id()).orElseThrow().getQuestions()));
+        imports.availability(id, new Availability(false));
+        entityManager.flush(); entityManager.clear();
+        assertTrue(tests.available(auth, "pl").isEmpty());
+        assertTrue(attempts.findOpenTestStatus(first.id(), student.getId(), LocalDateTime.now(ZoneOffset.UTC)).isEmpty());
+        assertEquals(410, assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                () -> tests.focusStatus(first.id(), auth)).getStatusCode().value());
+    }
+    @Test void onlyNewAttemptsUseChangedSettingsEvenWhileTheTestIsOpen() {
+        Long id = module.getId();
+        StringBuilder text = new StringBuilder("DZIAŁ: Sieci\n");
+        for (int i = 1; i <= 10; i++) {
+            if (i == 2) text.append("DZIAŁ: Systemy\n");
+            text.append("PYTANIE ").append(i).append("\nZadanie ").append(i)
+                    .append("\nA. Tak\nB. Nie\nC. Trzecia\nD. Czwarta\nPOPRAWNA: A\n\n");
+        }
+        var preview = imports.preview(id, new Request(text.toString(), true, 2, 30, null));
+        imports.save(id, new Request(text.toString(), true, 2, 30, preview.previewToken()));
+        imports.availability(id, new Availability(true));
+        when(access.hasAccess(any(), any())).thenReturn(true);
+        when(access.hasLevelAccess(any(), any())).thenReturn(true);
+        var first = tests.start(id, auth);
+        var item = attempts.findByPublicId(first.id()).orElseThrow().getQuestions().get(0);
+        var answer = new ExamAnswerRequest(item.getQuestion().getId(), item.getQuestion().getAnswers().get(0).getId());
+        tests.saveAnswers(first.id(), new ExamSaveRequest(List.of(answer), 1), auth);
+        assertTrue(imports.updateSettings(id, new UpdateSettings(7, 45)).open());
+        entityManager.flush(); entityManager.clear();
+        var current = tests.available(auth, "pl").get(0);
+        assertEquals(2, current.questionCount());
+        assertEquals(30, current.durationMinutes());
+        var resumed = tests.start(id, auth);
+        assertEquals(first.id(), resumed.id());
+        assertEquals(first.deadline(), resumed.deadline());
+        assertEquals(first.questions(), resumed.questions());
+        assertEquals(List.of(answer), resumed.savedAnswers());
+
+        User other = new User(); other.setEmail("other-student@example.test"); other.setPassword("test-only"); other.setRole(Role.STUDENT);
+        when(access.currentUser(auth)).thenReturn(users.saveAndFlush(other));
+        assertEquals(7, tests.available(auth, "pl").get(0).questionCount());
+        var next = tests.start(id, auth);
+        assertEquals(7, next.questions().size());
+        assertEquals(45, Duration.between(next.startedAt(), next.expiresAt()).toMinutes());
+        assertEquals(10, imports.settings(id).poolSize());
+    }
+
     @Test void importsWholePoolPersistsAnswerOrderAndGradesExactlyTwentyFiveOutOfFifty() {
         StringBuilder text = new StringBuilder();
         for (int i = 1; i <= 200; i++) {

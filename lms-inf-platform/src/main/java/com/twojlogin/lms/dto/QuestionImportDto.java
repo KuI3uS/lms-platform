@@ -16,5 +16,8 @@ public final class QuestionImportDto {
                           List<String> errors, Map<String, Long> subjects, String previewToken) {}
     public record Result(int imported, int skipped, Long classroomModuleId) {}
     public record Availability(boolean open) {}
-    public record Settings(boolean classroomExam, boolean open, int questionCount, int durationMinutes, int poolSize) {}
+    public record UpdateSettings(Integer questionCount, Integer durationMinutes) {}
+    public record Settings(boolean classroomExam, boolean open, int questionCount, int durationMinutes, int poolSize,
+                           boolean coursePublished, String contentLanguage, boolean requiresAccess,
+                           String requiredLevel, boolean reviewPublished) {}
 }

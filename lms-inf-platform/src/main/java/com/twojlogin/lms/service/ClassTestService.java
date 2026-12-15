@@ -38,21 +38,22 @@ public class ClassTestService {
         String lang = CourseContentLanguage.requireSupported(language);
         boolean blocked = blocked(user);
         return modules.findClassTestModules().stream()
+                .filter(CourseModule::isExamOpen)
                 .filter(module -> lang.equals(module.getCourse().getContentLanguage()))
                 .filter(module -> access.isAdmin(user) || module.getCourse().isPublished())
                 .filter(module -> access.hasAccess(user, module.getCourse()) && access.hasLevelAccess(user, module))
                 .map(module -> {
                     var attempt = attempts.findByUserIdAndAssessmentModuleId(user.getId(), module.getId());
-                    // Closing hides the card even when the student has an earlier attempt.
-                    // Closed tests and their scores are visible only to administrators.
-                    if (!module.isExamOpen() && !access.isAdmin(user)) return null;
                     if (module.isExamReviewPublished() && attempt.isEmpty() && !access.isAdmin(user)) return null;
-                    String status = attempt.map(a -> a.getStatus().name()).orElse(module.isExamOpen() ? "READY" : "NOT_OPEN");
+                    String status = attempt.map(a -> a.getStatus().name()).orElse("READY");
                     boolean retry = !module.isExamReviewPublished() && attempt.map(ExamAttempt::isFocusTerminated).orElse(false);
                     if ((attempt.isEmpty() || retry) && blocked) status = "COOLDOWN";
                     else if (retry && module.isExamOpen()) status = "RETRY_AVAILABLE";
+                    var current = attempt.filter(a -> !retry);
                     return new ClassTestSummaryDto(module.getId(), module.getCourse().getId(), module.getName(),
-                            courseTitle(module.getCourse()), lang, module.getExamQuestionCount(), module.getExamDurationMinutes(),
+                            courseTitle(module.getCourse()), lang,
+                            current.map(ExamAttempt::getTotalQuestions).orElse(module.getExamQuestionCount()),
+                            current.map(ExamAttempt::getDurationMinutes).orElse(module.getExamDurationMinutes()),
                             attempt.map(ExamAttempt::getPublicId).orElse(null),
                             status, toInstant(user.getClassTestBlockedUntil()), Instant.now());
                 }).filter(Objects::nonNull).toList();
@@ -128,13 +129,16 @@ public class ClassTestService {
     private List<Question> balancedDraw(List<Question> pool, int count) {
         Map<String, List<Question>> subjects = pool.stream().collect(Collectors.groupingBy(
                 question -> question.getSubject() == null ? "Ogólne" : question.getSubject(), TreeMap::new, Collectors.toList()));
-        List<Question> selected = new ArrayList<>();
-        int index = 0;
-        for (var entry : subjects.entrySet()) {
-            int quota = count / subjects.size() + (index++ < count % subjects.size() ? 1 : 0);
-            if (entry.getValue().size() < quota) throw bad("Dział „" + entry.getKey() + "” ma za mało pytań do równego losowania.");
-            Collections.shuffle(entry.getValue(), random);
-            selected.addAll(entry.getValue().subList(0, quota));
+        // Draw in rounds: a small subject cannot prevent using questions from the others.
+        var groups = new ArrayList<>(subjects.values());
+        Collections.shuffle(groups, random);
+        groups.forEach(group -> Collections.shuffle(group, random));
+        List<Question> selected = new ArrayList<>(count);
+        for (int round = 0; selected.size() < count; round++) {
+            for (var group : groups) {
+                if (group.size() > round) selected.add(group.get(round));
+                if (selected.size() == count) break;
+            }
         }
         return selected;
     }
@@ -221,10 +225,15 @@ public class ClassTestService {
 
     @Transactional
     public ExamAttemptDto focusStatus(String publicId, Authentication authentication) {
+        Long owner = authentication.getPrincipal() instanceof com.twojlogin.lms.security.CustomUserDetailsService.SessionUser principal
+                ? principal.profile().id() : access.currentUser(authentication).getId();
+        var status = attempts.findOpenTestStatus(publicId, owner, utcNow());
+        if (status.isPresent()) return dto(status.get(), false, false);
+        // Expiry, closed tests and access errors use the authoritative path.
         ExamAttempt attempt = owned(publicId, authentication, false);
         if (attempt.getExamType() != ExamType.CLASS_TEST) throw bad("Ostrzeżenia dotyczą wyłącznie sprawdzianów.");
         expire(attempt);
-        return dto(attempt, false);
+        return dto(attempt, false, false);
     }
 
     @Transactional(readOnly = true)
@@ -406,6 +415,10 @@ public class ClassTestService {
     }
 
     private ExamAttemptDto dto(ExamAttempt attempt, boolean includeQuestions) {
+        return dto(attempt, includeQuestions, true);
+    }
+
+    private ExamAttemptDto dto(ExamAttempt attempt, boolean includeQuestions, boolean includeSavedAnswers) {
         boolean open = attempt.getStatus() == ExamAttemptStatus.IN_PROGRESS;
         List<QuestionDto> items = open && includeQuestions ? attempt.getQuestions().stream().map(item -> {
             QuestionDto question = QuestionDto.from(item.getQuestion());
@@ -413,7 +426,7 @@ public class ClassTestService {
             return new QuestionDto(question.id(), question.content(), question.answers().stream()
                     .sorted(Comparator.comparingInt(a -> order.indexOf(a.id()))).toList());
         }).toList() : List.of();
-        List<ExamAnswerRequest> saved = open ? attempt.getQuestions().stream().filter(q -> q.getSelectedAnswerId() != null)
+        List<ExamAnswerRequest> saved = open && includeSavedAnswers ? attempt.getQuestions().stream().filter(q -> q.getSelectedAnswerId() != null)
                 .map(q -> new ExamAnswerRequest(q.getQuestion().getId(), q.getSelectedAnswerId())).toList() : List.of();
         return new ExamAttemptDto(attempt.getPublicId(), attempt.getCourse().getId(), courseTitle(attempt.getCourse()),
                 ExamType.CLASS_TEST, null, attempt.getStatus(), attempt.getDurationMinutes(), attempt.getTotalQuestions(),

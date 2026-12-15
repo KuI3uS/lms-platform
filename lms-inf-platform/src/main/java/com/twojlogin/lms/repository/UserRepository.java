@@ -12,8 +12,11 @@ import java.util.Optional;
 
 public interface UserRepository extends JpaRepository<User, Long> {
 
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = "schoolClass")
     Optional<User> findByEmail(String email);
 
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = "schoolClass")
     Optional<User> findByEmailIgnoreCase(String email);
 
     List<User> findBySchoolClassId(Long classId);
