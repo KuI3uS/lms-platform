@@ -1,41 +1,52 @@
 /* eslint-disable react-refresh/only-export-components */
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch, clearClientSession, setCsrfToken } from "../api/api";
+import { restoreAuthSession } from "../utils/authSession.js";
 
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
-    const [user, setUser] = useState(null);
-    const [loading, setLoading] = useState(true);
+    const [state, setState] = useState({ user: null, loading: true, error: null });
+    const [attempt, setAttempt] = useState(0);
+    const bootstrapController = useRef(null);
 
     useEffect(() => {
         let active = true;
+        const controller = new AbortController();
+        bootstrapController.current = controller;
         localStorage.removeItem("token");
 
-        apiFetch("/auth/csrf", { skipAuthRedirect: true })
-            .then((data) => setCsrfToken(data?.csrfToken))
-            .then(() => apiFetch("/me", { skipAuthRedirect: true }))
-            .then((currentUser) => {
-                if (active) setUser(currentUser);
+        restoreAuthSession(apiFetch, { signal: controller.signal })
+            .then((session) => {
+                if (!active || controller.signal.aborted) return;
+                setCsrfToken(session.csrfToken);
+                setState({ user: session.user, loading: false, error: null });
             })
-            .catch(() => {
-                if (active) setUser(null);
-            })
-            .finally(() => {
-                if (active) setLoading(false);
+            .catch((error) => {
+                if (!active || controller.signal.aborted) return;
+                setState((current) => ({ ...current, loading: false, error }));
             });
 
-        return () => { active = false; };
+        return () => { active = false; controller.abort(); };
+    }, [attempt]);
+
+    const retrySession = useCallback(() => {
+        setState((current) => ({ ...current, loading: true, error: null }));
+        setAttempt((current) => current + 1);
     }, []);
 
     const value = useMemo(() => ({
-        user,
-        loading,
+        user: state.user,
+        loading: state.loading,
+        authError: state.error,
+        retrySession,
         completeLogin(session) {
+            bootstrapController.current?.abort();
             setCsrfToken(session?.csrfToken);
-            setUser(session?.user || null);
+            setState({ user: session?.user || null, loading: false, error: null });
         },
         async logout() {
+            bootstrapController.current?.abort();
             try {
                 await apiFetch("/auth/logout", {
                     method: "POST",
@@ -43,10 +54,10 @@ export function AuthProvider({ children }) {
                 });
             } finally {
                 clearClientSession();
-                setUser(null);
+                setState({ user: null, loading: false, error: null });
             }
         }
-    }), [loading, user]);
+    }), [state, retrySession]);
 
     return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

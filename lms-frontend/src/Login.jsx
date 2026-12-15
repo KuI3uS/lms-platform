@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { apiFetch } from "./api/api";
 import { useAuth } from "./context/AuthContext";
+import { authFailureMessage } from "./utils/authSession.js";
 import { clearCoursePurchase, purchaseCourseId, safeLoginDestination } from "./utils/coursePurchaseIntent";
 
 export default function Login() {
@@ -45,7 +46,9 @@ export default function Login() {
             clearCoursePurchase();
             window.location.href = destination;
         } catch (e) {
-            setError(e.message || "Nie udało się zalogować.");
+            const connectionFailure = e.code === "REQUEST_TIMEOUT" || e.status >= 500
+                || e.code === "UNEXPECTED_HTML_RESPONSE" || e instanceof TypeError;
+            setError(connectionFailure ? authFailureMessage(e) : (e.message || "Nie udało się zalogować."));
         } finally {
             setLoading(false);
         }

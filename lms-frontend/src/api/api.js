@@ -1,4 +1,5 @@
 import { apiResponseError } from "../utils/apiResponseError.js";
+import { authRequestTimeout, withRequestDeadline } from "../utils/authSession.js";
 
 const CSRF_STORAGE_KEY = "eduhub:csrf";
 
@@ -41,14 +42,22 @@ function isUnsafeMethod(method) {
 }
 
 export async function apiFetch(url, options = {}) {
+    const { timeoutMs = authRequestTimeout(url), signal, ...requestOptions } = options;
+    if (timeoutMs > 0) {
+        return withRequestDeadline(
+            (requestSignal) => apiFetch(url, { ...requestOptions, signal: requestSignal, timeoutMs: 0 }),
+            { signal, timeoutMs }
+        );
+    }
     const {
         skipAuthRedirect = false,
         ...fetchOptions
-    } = options;
+    } = requestOptions;
     const csrfToken = getCsrfToken();
 
     const res = await fetch(API_URL + url, {
         ...fetchOptions,
+        signal,
         credentials: "include",
         headers: {
             "Content-Type": "application/json",
