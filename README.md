@@ -34,10 +34,8 @@ przepisanie historii nie unieważnia hasła i nie czyści cudzych kopii repozyto
 
 ## Ochrona rejestracji
 
-Rejestracja jest chroniona przez blokadę jednorazowych domen email oraz limity prób:
+Rejestracja jest chroniona przez blokadę jednorazowych domen email:
 
-- maksymalnie 5 prób z jednego adresu IP w ciągu 15 minut,
-- maksymalnie 3 próby dla jednego adresu email w ciągu 15 minut,
 - pełną lokalną listę ponad 97 tys. domen, działającą już od startu aplikacji,
 - ponawianie pobierania aktualizacji co godzinę (pierwsza próba po 30 sekundach).
 
@@ -51,12 +49,12 @@ jest dołączona obok pliku. Nieudane, uszkodzone lub podejrzanie małe aktualiz
 pozostawiają poprzednią listę. Przy kolejnym restarcie aplikacja zawsze zaczyna
 od dołączonej kopii; aktualizacje pobrane podczas działania nie są zapisywane na dysku.
 
-Limity można zmienić zmiennymi backendu:
+Rejestracja nie zlicza prób i nie blokuje wspólnego adresu IP szkoły. Błędne dane
+i istniejące konto zwracają właściwy błąd bez nakładania okresu oczekiwania.
+Dawne zmienne `REGISTRATION_RATE_LIMIT_*` oraz `REGISTRATION_SECURITY_ENABLED`
+nie są już używane. Kontrolę domen email konfiguruje zmienna backendu:
 
 ```text
-REGISTRATION_RATE_LIMIT_WINDOW_MINUTES=15
-REGISTRATION_RATE_LIMIT_MAX_PER_IP=5
-REGISTRATION_RATE_LIMIT_MAX_PER_EMAIL=3
 DISPOSABLE_EMAIL_BLOCKING_ENABLED=true
 ```
 
@@ -67,8 +65,8 @@ Blokada dotyczy nowych rejestracji i nie usuwa istniejących kont. Domeny i ich
 subdomeny są sprawdzane po stronie backendu; wyjątki mają pierwszeństwo.
 Weryfikacja email jest nadal wymagana do aktywacji konta. Nowe domeny tymczasowe
 mogą pojawić się przed aktualizacją listy, więc ta ochrona nie gwarantuje
-zablokowania każdej jednorazowej skrzynki. Limity prób są lokalne dla procesu:
-restart je zeruje, a wiele instancji nie współdzieli liczników.
+zablokowania każdej jednorazowej skrzynki. Unikalność konta, walidacja danych,
+haszowanie haseł i ochrona sesji nie zostały wyłączone.
 
 ## Naturalne głosy dialogów (ElevenLabs)
 

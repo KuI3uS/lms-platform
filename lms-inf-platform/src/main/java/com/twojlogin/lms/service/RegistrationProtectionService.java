@@ -5,19 +5,17 @@ import org.springframework.stereotype.Service;
 @Service
 public class RegistrationProtectionService {
 
-    private final RegistrationRateLimiter rateLimiter;
     private final DisposableEmailDomainService disposableEmailDomains;
 
     public RegistrationProtectionService(
-            RegistrationRateLimiter rateLimiter,
             DisposableEmailDomainService disposableEmailDomains
     ) {
-        this.rateLimiter = rateLimiter;
         this.disposableEmailDomains = disposableEmailDomains;
     }
 
-    public void validateRegistration(String email, String clientAddress) {
-        rateLimiter.checkAndRecord(clientAddress, email);
+    public void validateRegistration(String email) {
+        // A shared school connection must not lock students out of registration.
+        // Data validation, duplicate-account checks and email verification remain in AuthService.
         disposableEmailDomains.requirePermanentAddress(email);
     }
 }

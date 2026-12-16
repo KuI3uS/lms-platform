@@ -36,14 +36,8 @@ public class AuthController {
 
     @PostMapping("/register")
     @ResponseStatus(HttpStatus.CREATED)
-    public void register(
-            @RequestBody RegisterRequest request,
-            HttpServletRequest servletRequest
-    ) {
-        registrationProtection.validateRegistration(
-                request == null ? null : request.email,
-                servletRequest.getRemoteAddr()
-        );
+    public void register(@RequestBody RegisterRequest request) {
+        registrationProtection.validateRegistration(request == null ? null : request.email);
         authService.register(request);
     }
 

@@ -5,65 +5,80 @@ import com.twojlogin.lms.dto.RegisterRequest;
 import com.twojlogin.lms.security.AuthCookieService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.net.http.HttpClient;
-import java.time.Clock;
-import java.time.Duration;
 
-import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup;
 
 class RegistrationProtectionIntegrationTest {
     private AuthService authService;
-    private AuthController controller;
-    private MockHttpServletRequest servletRequest;
+    private MockMvc mvc;
 
     @BeforeEach
     void setUp() {
         authService = mock(AuthService.class);
         RegistrationProtectionService protection = new RegistrationProtectionService(
-                new RegistrationRateLimiter(true, 5, 3, Duration.ofMinutes(15), Clock.systemUTC()),
                 new DisposableEmailDomainService(true, "", "", mock(HttpClient.class)));
-        controller = new AuthController(authService, mock(AuthCookieService.class), protection);
-        servletRequest = new MockHttpServletRequest();
-        servletRequest.setRemoteAddr("203.0.113.10");
+        mvc = standaloneSetup(new AuthController(authService, mock(AuthCookieService.class), protection)).build();
     }
 
     @Test
-    void rejectsDisposableSignupBeforeCreatingAnAccountOrSendingEmail() {
-        assertThrows(ResponseStatusException.class,
-                () -> controller.register(request("uczen@20minutemail.com"), servletRequest));
-
+    void rejectsDisposableSignupBeforeCreatingAnAccountOrSendingEmail() throws Exception {
+        signUp("uczen@20minutemail.com", 400);
         verifyNoInteractions(authService);
     }
 
     @Test
-    void letsPermanentAddressReachNormalAccountVerification() {
-        RegisterRequest request = request("uczen@wp.pl");
-
-        controller.register(request, servletRequest);
-
-        verify(authService).register(request);
+    void letsPermanentAddressReachNormalAccountVerification() throws Exception {
+        signUp("uczen@wp.pl", 201);
+        verify(authService).register(argThat(request -> "uczen@wp.pl".equals(request.email)));
     }
 
     @Test
-    void blocksRepeatedSignupsUsingDifferentPermanentAddresses() {
-        for (int index = 0; index < 5; index++) {
-            controller.register(request("uczen" + index + "@wp.pl"), servletRequest);
+    void allowsOneHundredStudentsToRegisterFromOneSchoolIpWithoutWaiting() throws Exception {
+        for (int i = 0; i < 100; i++) {
+            signUp("uczen" + i + "@wp.pl", 201);
         }
-        ResponseStatusException error = assertThrows(ResponseStatusException.class,
-                () -> controller.register(request("kolejny@wp.pl"), servletRequest));
-
-        assertEquals(429, error.getStatusCode().value());
-        verify(authService, times(5)).register(any(RegisterRequest.class));
+        verify(authService, times(100)).register(any(RegisterRequest.class));
     }
 
-    private RegisterRequest request(String email) {
-        RegisterRequest request = new RegisterRequest();
-        request.email = email;
-        request.password = "test-password";
-        return request;
+    @Test
+    void repeatedDuplicateAccountsKeepTheirRealErrorAndDoNotBlockOtherStudents() throws Exception {
+        doThrow(new ResponseStatusException(HttpStatus.CONFLICT, "Konto z tym adresem email już istnieje."))
+                .when(authService).register(argThat(request -> "old@wp.pl".equals(request.email)));
+        for (int i = 0; i < 100; i++) {
+            signUp("old@wp.pl", 409);
+        }
+        signUp("new@wp.pl", 201);
+        verify(authService).register(argThat(request -> "new@wp.pl".equals(request.email)));
+    }
+
+    @Test
+    void repeatedInvalidOrDisposableAddressesDoNotStartAnIpOrEmailCooldown() throws Exception {
+        for (int i = 0; i < 100; i++) {
+            signUp("invalid-address", 400);
+            signUp("blocked@20minutemail.com", 400);
+        }
+        verifyNoInteractions(authService);
+        signUp("corrected@wp.pl", 201);
+        verify(authService).register(argThat(request -> "corrected@wp.pl".equals(request.email)));
+    }
+
+    private void signUp(String email, int expectedStatus) throws Exception {
+        mvc.perform(post("/api/auth/register")
+                        .with(request -> {
+                            request.setRemoteAddr("203.0.113.10");
+                            return request;
+                        })
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"" + email + "\",\"password\":\"test-password\"}"))
+                .andExpect(status().is(expectedStatus));
     }
 }
