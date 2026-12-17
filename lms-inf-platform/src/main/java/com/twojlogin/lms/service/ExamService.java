@@ -4,6 +4,8 @@ import com.twojlogin.lms.dto.*;
 import com.twojlogin.lms.entity.*;
 import com.twojlogin.lms.repository.ExamAttemptRepository;
 import com.twojlogin.lms.repository.QuestionRepository;
+import com.twojlogin.lms.repository.CourseRepository;
+import com.twojlogin.lms.util.CourseContentLanguage;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
@@ -32,6 +34,7 @@ public class ExamService {
     private final AchievementService achievementService;
     private final LanguageProgressService languageProgressService;
     private final CertificateService certificateService;
+    private final CourseRepository courseRepository;
 
     public ExamService(
             ExamAttemptRepository attemptRepository,
@@ -40,7 +43,8 @@ public class ExamService {
             NotificationService notificationService,
             AchievementService achievementService,
             LanguageProgressService languageProgressService,
-            CertificateService certificateService
+            CertificateService certificateService,
+            CourseRepository courseRepository
     ) {
         this.attemptRepository = attemptRepository;
         this.questionRepository = questionRepository;
@@ -49,6 +53,30 @@ public class ExamService {
         this.achievementService = achievementService;
         this.languageProgressService = languageProgressService;
         this.certificateService = certificateService;
+        this.courseRepository = courseRepository;
+    }
+
+    @Transactional(readOnly = true)
+    public List<ExamCourseDto> availableCourses(Authentication authentication, String language) {
+        User user = accessService.currentUser(authentication);
+        String lang = CourseContentLanguage.requireSupported(language);
+        Set<Long> withQuestions = new HashSet<>(questionRepository.findPracticeCourseIds());
+        List<Course> courses = accessService.isAdmin(user)
+                ? courseRepository.findAllByOrderByIdAsc()
+                : courseRepository.findByPublishedTrueOrderByIdAsc();
+        return courses.stream().filter(course -> lang.equals(course.getContentLanguage()))
+                .filter(course -> withQuestions.contains(course.getId()))
+                .map(ExamCourseDto::from).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public LanguagePathDto examLanguagePath(Long courseId, Authentication authentication) {
+        User user = accessService.currentUser(authentication);
+        Course course = accessService.requireExamCourseAccess(courseId, authentication);
+        if (!languageProgressService.isLanguageCourse(course)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Ten kurs nie jest ścieżką językową");
+        }
+        return languageProgressService.describe(user, course, accessService.isAdmin(user));
     }
 
     @Transactional
@@ -61,12 +89,13 @@ public class ExamService {
         }
 
         User user = accessService.currentUser(authentication);
-        Course course = accessService.requireCourseAccess(request.courseId(), authentication);
+        Course course = accessService.requireExamCourseAccess(request.courseId(), authentication);
         ExamType examType = request.examType() == null ? ExamType.PRACTICE : request.examType();
         if (examType == ExamType.CLASS_TEST) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Uruchom sprawdzian z listy sprawdzianów.");
         String cefrLevel = validateLanguageExam(user, course, examType, request.cefrLevel());
         List<Question> availableQuestions = new ArrayList<>(examType == ExamType.PRACTICE
-                ? questionRepository.findByModuleCourseId(course.getId()).stream().filter(q -> !q.isExamOnly() && !q.isRetired()).toList()
+                ? questionRepository.findByModuleCourseId(course.getId()).stream()
+                    .filter(q -> !q.isExamOnly() && !q.isRetired() && !q.getModule().isSingleAttemptExam()).toList()
                 : languageProgressService.questionsForLevel(course, cefrLevel));
 
         if (availableQuestions.isEmpty()) {

@@ -55,6 +55,30 @@ class ClassTestServiceTest {
             Answer a = new Answer(); org.springframework.test.util.ReflectionTestUtils.setField(a, "id", id * 10 + index); a.setQuestion(q); a.setContent("Opcja " + index); a.setCorrect(index == 1); return a;
         }).toList()); return q;
     }
+    @Test void publishedPaidClassTestIsVisibleAndStartableWithoutBuyingTheCourse() {
+        module.getCourse().setPrice(java.math.BigDecimal.TEN);
+        when(modules.findClassTestModules()).thenReturn(List.of(module));
+        assertFalse(access.hasAccess(user, module.getCourse()));
+        assertEquals("READY", service.available(auth, "pl").get(0).status());
+        assertEquals(50, service.start(9L, auth).totalQuestions());
+        verify(access).requireExamModuleAccess(9L, auth);
+        verify(access, never()).requireModuleAccess(any(), any());
+        assertTrue(service.available(auth, "en").isEmpty());
+        module.getCourse().setPublished(false);
+        assertTrue(service.available(auth, "pl").isEmpty());
+    }
+    @Test void unpublishingCourseAlsoClosesDirectAccessAndReviewForStudentsButNotAdmin() {
+        var first = service.start(9L, auth);
+        module.getCourse().setPublished(false);
+        assertEquals(410, assertThrows(ResponseStatusException.class,
+                () -> service.getIfClassTest(first.id(), auth)).getStatusCode().value());
+        assertEquals(410, assertThrows(ResponseStatusException.class,
+                () -> service.saveAnswers(first.id(), new ExamSaveRequest(List.of(), 1), auth)).getStatusCode().value());
+        assertEquals(410, assertThrows(ResponseStatusException.class,
+                () -> service.review(first.id(), auth)).getStatusCode().value());
+        when(access.isAdmin(user)).thenReturn(true);
+        assertEquals(first.id(), service.getIfClassTest(first.id(), auth).orElseThrow().id());
+    }
     ExamAnswerRequest correct(ExamAttemptQuestion q) { return new ExamAnswerRequest(q.getQuestion().getId(), q.getQuestion().getId() * 10 + 1); }
     @Test void drawsFiftyBalancedQuestionsAndNeverLeaksTheKey() throws Exception {
         var dto = service.start(9L, auth);

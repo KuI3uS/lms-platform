@@ -30,6 +30,18 @@ public class ExamController {
         this.classTests = classTests;
     }
 
+    @GetMapping("/courses")
+    public List<com.twojlogin.lms.dto.ExamCourseDto> courses(Authentication authentication,
+            @RequestParam(defaultValue = "pl") String lang) {
+        return examService.availableCourses(authentication, lang);
+    }
+
+    @GetMapping("/courses/{courseId}/language-path")
+    public com.twojlogin.lms.dto.LanguagePathDto languagePath(@PathVariable Long courseId,
+            Authentication authentication) {
+        return examService.examLanguagePath(courseId, authentication);
+    }
+
     @GetMapping("/class-tests")
     public List<ClassTestSummaryDto> classTests(Authentication authentication, @RequestParam(defaultValue = "pl") String lang) {
         return classTests.available(authentication, lang);

@@ -131,6 +131,29 @@ public class CourseAccessService {
         return module;
     }
 
+    /** Exams are free; this must not be used by lesson/content endpoints. */
+    public Course requireExamCourseAccess(Long courseId, Authentication authentication) {
+        User user = currentUser(authentication);
+        Course course = courseRepository.findById(courseId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Kurs nie istnieje"));
+        requireExamPublication(user, course);
+        return course;
+    }
+
+    public CourseModule requireExamModuleAccess(Long moduleId, Authentication authentication) {
+        User user = currentUser(authentication);
+        CourseModule module = moduleRepository.findById(moduleId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Moduł nie istnieje"));
+        requireExamPublication(user, module.getCourse());
+        return module;
+    }
+
+    private void requireExamPublication(User user, Course course) {
+        if (!course.isPublished() && !isAdmin(user)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Kurs nie istnieje");
+        }
+    }
+
     public Lesson requireLessonAccess(Long lessonId, Authentication authentication) {
         User user = currentUser(authentication);
         Lesson lesson = lessonRepository.findById(lessonId)

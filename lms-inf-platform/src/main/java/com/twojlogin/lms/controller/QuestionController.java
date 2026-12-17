@@ -65,8 +65,9 @@ public class QuestionController {
             @PathVariable Long moduleId,
             Authentication authentication
     ) {
-        accessService.requireModuleAccess(moduleId, authentication);
+        CourseModule module = accessService.requireModuleAccess(moduleId, authentication);
         boolean admin = accessService.isAdmin(accessService.currentUser(authentication));
+        if (module.isSingleAttemptExam() && !admin) return List.of();
         return questionRepository.findByModuleId(moduleId).stream()
                 .filter(question -> !question.isRetired())
                 .filter(question -> admin || !question.isExamOnly())

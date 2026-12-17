@@ -5,11 +5,14 @@ import com.twojlogin.lms.entity.*;
 import com.twojlogin.lms.repository.*;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.HashSet;
+import java.util.Set;
 import org.springframework.security.core.Authentication;
 import com.twojlogin.lms.service.CourseAccessService;
 @RestController
@@ -18,19 +21,13 @@ public class SubmissionController {
 
     private final AnswerRepository answerRepository;
     private final SubmissionRepository submissionRepository;
-    private final UserRepository userRepository;
-    private final CourseModuleRepository moduleRepository;
     private final CourseAccessService accessService;
 
     public SubmissionController(AnswerRepository answerRepository,
                                 SubmissionRepository submissionRepository,
-                                UserRepository userRepository,
-                                CourseModuleRepository moduleRepository,
                                 CourseAccessService accessService) {
         this.answerRepository = answerRepository;
         this.submissionRepository = submissionRepository;
-        this.userRepository = userRepository;
-        this.moduleRepository = moduleRepository;
         this.accessService = accessService;
     }
 
@@ -42,21 +39,37 @@ public class SubmissionController {
     }
 
     @PostMapping("/module/{moduleId}")
+    @Transactional
     public SubmissionResultDto submit(@PathVariable Long moduleId,
                              @RequestBody SubmitRequest request,
                              Authentication authentication) {
 
-        accessService.requireModuleAccess(moduleId, authentication);
+        CourseModule module = accessService.requireModuleAccess(moduleId, authentication);
+        // Never allow this repeatable training endpoint to act as an exam answer-key oracle.
+        if (module.isSingleAttemptExam()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Uruchom sprawdzian z listy egzaminów.");
+        }
+        if (request == null || request.answers == null || request.answers.isEmpty()
+                || request.answers.size() > 1000 || request.tabSwitchCount < 0) {
+            throw invalidAnswers();
+        }
 
         int total = request.answers.size();
         int correct = 0;
+        Set<Long> seen = new HashSet<>();
 
         for (SubmitAnswer a : request.answers) {
+            if (a == null || a.questionId == null || a.answerId == null || !seen.add(a.questionId)) {
+                throw invalidAnswers();
+            }
             Answer answer = answerRepository.findById(a.answerId)
-                    .orElseThrow(() -> new RuntimeException("Answer not found"));
+                    .orElseThrow(SubmissionController::invalidAnswers);
 
-            if (!answer.getQuestion().getId().equals(a.questionId)) {
-                throw new RuntimeException("Invalid answer");
+            Question question = answer.getQuestion();
+            if (question == null || !a.questionId.equals(question.getId())
+                    || question.isExamOnly() || question.isRetired() || question.getModule() == null
+                    || !moduleId.equals(question.getModule().getId()) || question.getModule().isSingleAttemptExam()) {
+                throw invalidAnswers();
             }
 
             if (answer.isCorrect()) {
@@ -74,24 +87,7 @@ public class SubmissionController {
         }
 
 
-        Object principal = SecurityContextHolder
-                .getContext()
-                .getAuthentication()
-                .getPrincipal();
-
-        String email;
-
-        if (principal instanceof UserDetails userDetails) {
-            email = userDetails.getUsername();
-        } else {
-            throw new RuntimeException("User not authenticated");
-        }
-
-        User user = userRepository.findByEmail(email)
-                .orElseThrow(() -> new RuntimeException("User not found"));
-
-        CourseModule module = moduleRepository.findById(moduleId)
-                .orElseThrow(() -> new RuntimeException("Module not found"));
+        User user = accessService.currentUser(authentication);
 
         Submission submission = new Submission();
         submission.setCorrectAnswers(correct);
@@ -106,5 +102,9 @@ public class SubmissionController {
         submission.setModule(module);
 
         return SubmissionResultDto.from(submissionRepository.save(submission));
+    }
+
+    private static ResponseStatusException invalidAnswers() {
+        return new ResponseStatusException(HttpStatus.BAD_REQUEST, "Nieprawidłowe odpowiedzi quizu.");
     }
 }

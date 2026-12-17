@@ -103,7 +103,8 @@ public class LanguageProgressService {
     public List<Question> questionsForLevel(Course course, String level) {
         String normalized = CefrLevels.normalize(level);
         return questionRepository.findByModuleCourseId(course.getId()).stream()
-                .filter(question -> !question.isExamOnly() && !question.isRetired())
+                .filter(question -> !question.isExamOnly() && !question.isRetired()
+                        && !question.getModule().isSingleAttemptExam())
                 .filter(question -> normalized != null
                         && normalized.equals(question.getModule().getCefrLevel()))
                 .toList();
@@ -121,7 +122,8 @@ public class LanguageProgressService {
                         user.getId(), course.getId()
                 )
         );
-        List<Question> questions = questionRepository.findByModuleCourseId(course.getId()).stream().filter(q -> !q.isExamOnly() && !q.isRetired()).toList();
+        List<Question> questions = questionRepository.findByModuleCourseId(course.getId()).stream()
+                .filter(q -> !q.isExamOnly() && !q.isRetired() && !q.getModule().isSingleAttemptExam()).toList();
         int placementRank = attempts.stream()
                 .filter(attempt -> attempt.getExamType() == ExamType.PLACEMENT)
                 .map(ExamAttempt::getCefrLevel)

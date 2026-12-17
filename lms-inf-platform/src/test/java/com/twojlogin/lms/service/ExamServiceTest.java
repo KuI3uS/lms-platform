@@ -27,6 +27,7 @@ class ExamServiceTest {
     private Authentication authentication;
     private User user;
     private Course course;
+    private com.twojlogin.lms.repository.CourseRepository courseRepository;
 
     @BeforeEach
     void setUp() {
@@ -35,6 +36,7 @@ class ExamServiceTest {
         accessService = mock(CourseAccessService.class);
         languageProgressService = mock(LanguageProgressService.class);
         authentication = mock(Authentication.class);
+        courseRepository = mock(com.twojlogin.lms.repository.CourseRepository.class);
         service = new ExamService(
                 attemptRepository,
                 questionRepository,
@@ -42,7 +44,8 @@ class ExamServiceTest {
                 mock(NotificationService.class),
                 mock(AchievementService.class),
                 languageProgressService,
-                mock(CertificateService.class)
+                mock(CertificateService.class),
+                courseRepository
         );
 
         user = new User();
@@ -55,9 +58,30 @@ class ExamServiceTest {
         course.setPublished(true);
 
         when(accessService.currentUser(authentication)).thenReturn(user);
-        when(accessService.requireCourseAccess(course.getId(), authentication)).thenReturn(course);
+        when(accessService.requireExamCourseAccess(course.getId(), authentication)).thenReturn(course);
         when(attemptRepository.save(any(ExamAttempt.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
+    }
+
+    @Test
+    void examCatalogIncludesPaidCoursesButNotOtherLanguagesOrPrivateOnlyPools() {
+        course.setPrice(java.math.BigDecimal.TEN);
+        Course otherLanguage = new Course(); otherLanguage.setId(10L); otherLanguage.setContentLanguage("en");
+        Course privateOnly = new Course(); privateOnly.setId(11L);
+        when(courseRepository.findByPublishedTrueOrderByIdAsc()).thenReturn(List.of(course, otherLanguage, privateOnly));
+        when(questionRepository.findPracticeCourseIds()).thenReturn(List.of(9L, 10L));
+        assertEquals(List.of(9L), service.availableCourses(authentication, "pl").stream().map(q -> q.id()).toList());
+        assertEquals(List.of(10L), service.availableCourses(authentication, "en").stream().map(q -> q.id()).toList());
+        org.mockito.Mockito.verify(accessService, org.mockito.Mockito.never()).hasAccess(any(), any());
+    }
+
+    @Test
+    void publishedPaidPracticeExamUsesExamAccessNotLessonAccess() {
+        course.setPrice(java.math.BigDecimal.TEN);
+        when(questionRepository.findByModuleCourseId(course.getId())).thenReturn(List.of(question(1L, "Trening")));
+        assertEquals(1, service.start(new ExamStartRequest(course.getId(), 1, 30), authentication).totalQuestions());
+        org.mockito.Mockito.verify(accessService).requireExamCourseAccess(course.getId(), authentication);
+        org.mockito.Mockito.verify(accessService, org.mockito.Mockito.never()).requireCourseAccess(any(), any());
     }
 
     @Test
@@ -119,6 +143,7 @@ class ExamServiceTest {
         Question question = new Question();
         question.setId(id);
         question.setContent(content);
+        CourseModule module = new CourseModule(); module.setCourse(course); question.setModule(module);
 
         Answer answer = new Answer();
         answer.setContent("Odpowiedź");
@@ -130,6 +155,13 @@ class ExamServiceTest {
     @Test
     void privateClassTestQuestionsCannotBeDrawnInUnlimitedPracticeMode() {
         Question secret = question(1L, "Tylko sprawdzian"); secret.setExamOnly(true);
+        when(questionRepository.findByModuleCourseId(course.getId())).thenReturn(List.of(secret));
+        org.junit.jupiter.api.Assertions.assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                () -> service.start(new ExamStartRequest(course.getId(), 20, 40), authentication));
+    }
+
+    @Test void formalModuleQuestionsStayPrivateEvenIfExamOnlyFlagWasIncorrectlyUnset() {
+        Question secret = question(1L, "Sprawdzian"); secret.getModule().setSingleAttemptExam(true);
         when(questionRepository.findByModuleCourseId(course.getId())).thenReturn(List.of(secret));
         org.junit.jupiter.api.Assertions.assertThrows(org.springframework.web.server.ResponseStatusException.class,
                 () -> service.start(new ExamStartRequest(course.getId(), 20, 40), authentication));

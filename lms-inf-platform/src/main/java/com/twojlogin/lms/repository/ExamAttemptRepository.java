@@ -24,7 +24,7 @@ public interface ExamAttemptRepository extends JpaRepository<ExamAttempt, Long> 
               and (a.status <> com.twojlogin.lms.entity.ExamAttemptStatus.IN_PROGRESS or a.expiresAt > :now)
               and exists (select m.id from CourseModule m
                           where m.id = coalesce(a.assessmentModuleId, a.archivedAssessmentModuleId)
-                            and m.examOpen = true)
+                            and m.examOpen = true and m.course.published = true)
             """)
     Optional<ExamAttempt> findOpenTestStatus(@Param("id") String id, @Param("owner") Long owner,
                                              @Param("now") java.time.LocalDateTime now);
@@ -56,7 +56,8 @@ public interface ExamAttemptRepository extends JpaRepository<ExamAttempt, Long> 
             select a from ExamAttempt a join fetch a.course where a.user.id = :userId and (
                 :administrator = true or a.examType <> com.twojlogin.lms.entity.ExamType.CLASS_TEST
                 or exists (select m.id from CourseModule m
-                    where m.id = coalesce(a.assessmentModuleId, a.archivedAssessmentModuleId) and m.examOpen = true)
+                    where m.id = coalesce(a.assessmentModuleId, a.archivedAssessmentModuleId)
+                      and m.examOpen = true and m.course.published = true)
             ) order by a.startedAt desc
             """)
     List<ExamAttempt> findVisibleHistory(@Param("userId") Long userId, @Param("administrator") boolean administrator);

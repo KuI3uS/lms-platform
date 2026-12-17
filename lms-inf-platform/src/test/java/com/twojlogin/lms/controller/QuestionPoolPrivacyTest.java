@@ -18,11 +18,15 @@ class QuestionPoolPrivacyTest {
         var auth = mock(Authentication.class);
         User user = new User(); user.setId(1L);
         when(access.currentUser(auth)).thenReturn(user);
+        CourseModule module = new CourseModule(); module.setId(3L);
+        when(access.requireModuleAccess(3L, auth)).thenReturn(module);
         Question training = new Question(); training.setId(1L); training.setAnswers(List.of());
         Question privateQuestion = new Question(); privateQuestion.setId(2L); privateQuestion.setExamOnly(true); privateQuestion.setAnswers(List.of());
         when(questions.findByModuleId(3L)).thenReturn(List.of(training, privateQuestion));
         var controller = new QuestionController(questions, modules, access, attempts);
         assertEquals(List.of(1L), controller.getByModule(3L, auth).stream().map(q -> q.id()).toList());
+        module.setSingleAttemptExam(true);
+        assertTrue(controller.getByModule(3L, auth).isEmpty());
         when(access.isAdmin(user)).thenReturn(true);
         assertEquals(2, controller.getByModule(3L, auth).size());
     }

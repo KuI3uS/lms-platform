@@ -82,7 +82,7 @@ function ExamsContent() {
 
         async function load() {
             try {
-                const courseData = await apiFetch(courseCatalogPath("/courses/my", language), { timeoutMs: 15000 });
+                const courseData = await apiFetch(courseCatalogPath("/exams/courses", language), { timeoutMs: 15000 });
                 if (!active) return;
 
                 const list = (courseData || []).filter(course => courseMatchesLanguage(course, language));
@@ -90,7 +90,7 @@ function ExamsContent() {
                 const languageCourses = list.filter((course) => course.category === "LANGUAGE");
                 const paths = await Promise.allSettled(languageCourses.map(async (course) => [
                     course.id,
-                    await apiFetch(`/language-paths/course/${course.id}`, { timeoutMs: 15000 })
+                    await apiFetch(`/exams/courses/${course.id}/language-path`, { timeoutMs: 15000 })
                 ]));
                 if (!active) return;
 
@@ -148,6 +148,7 @@ function ExamsContent() {
     return (
         <div className="product-page product-exams space-y-7">
             <WorkspacePageHeader title={t("Egzaminy")} description={t("Wybierz kurs, ustaw liczbę pytań i sprawdź swoją wiedzę. Historia podejść zostaje zapisana.")} />
+            <p className="rounded-lg border border-teal-200 bg-teal-50 p-4 text-sm text-teal-950">{t("Sprawdziany i testy są bezpłatne po zalogowaniu. Nie musisz kupować kursu. Dostęp do płatnych lekcji pozostaje osobny.")}</p>
 
             {error && (
                 <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 p-4 text-red-800">
@@ -181,7 +182,7 @@ function ExamsContent() {
                 <h2 className="text-2xl font-semibold">{t("Dostępne egzaminy")}</h2>
                 {catalogFailed && <p role="alert">{t("Nie udało się wczytać wszystkich egzaminów treningowych.")}</p>}
                 {loading ? <Spinner /> : courses.length === 0 ? (!catalogFailed &&
-                    <div className="mt-6 rounded-xl border border-dashed border-slate-200 p-10 text-center text-slate-600">{t("Najpierw aktywuj kurs w katalogu, aby rozpocząć egzamin.")}</div>
+                    <div className="mt-6 rounded-xl border border-dashed border-slate-200 p-10 text-center text-slate-600">{t("Nie ma jeszcze testów treningowych w tym języku. Udostępnione sprawdziany pojawiają się powyżej.")}</div>
                 ) : (
                     <div className="mt-6 grid gap-6 xl:grid-cols-2">
                         {courses.map((course) => course.category === "LANGUAGE" ? (

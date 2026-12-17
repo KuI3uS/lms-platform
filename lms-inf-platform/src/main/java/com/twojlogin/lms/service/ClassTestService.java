@@ -41,7 +41,6 @@ public class ClassTestService {
                 .filter(CourseModule::isExamOpen)
                 .filter(module -> lang.equals(module.getCourse().getContentLanguage()))
                 .filter(module -> access.isAdmin(user) || module.getCourse().isPublished())
-                .filter(module -> access.hasAccess(user, module.getCourse()) && access.hasLevelAccess(user, module))
                 .map(module -> {
                     var attempt = attempts.findByUserIdAndAssessmentModuleId(user.getId(), module.getId());
                     if (module.isExamReviewPublished() && attempt.isEmpty() && !access.isAdmin(user)) return null;
@@ -64,7 +63,7 @@ public class ClassTestService {
         User user = lockedUser(authentication);
         // Serialises simultaneous starts/imports; a DB unique key is a second safeguard.
         CourseModule module = modules.findForExamUpdate(moduleId).orElseThrow(() -> bad("Nie znaleziono sprawdzianu."));
-        access.requireModuleAccess(moduleId, authentication);
+        access.requireExamModuleAccess(moduleId, authentication);
         if (!module.isSingleAttemptExam()) throw bad("Ten moduł nie jest sprawdzianem.");
         if (!module.isExamOpen() && !access.isAdmin(user)) throw closedTest();
         var existing = attempts.findByUserIdAndAssessmentModuleId(user.getId(), moduleId);
@@ -405,7 +404,8 @@ public class ClassTestService {
         if (!attempt.getUser().getId().equals(user.getId()) && !(allowAdminRead && access.isAdmin(user))) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Brak dostępu do egzaminu");
         if (attempt.getExamType() == ExamType.CLASS_TEST && !access.isAdmin(user)) {
             Long moduleId = attempt.getAssessmentModuleId() == null ? attempt.getArchivedAssessmentModuleId() : attempt.getAssessmentModuleId();
-            if (moduleId == null || !modules.findById(moduleId).map(CourseModule::isExamOpen).orElse(false)) throw closedTest();
+            if (moduleId == null || !modules.findById(moduleId)
+                    .map(module -> module.isExamOpen() && module.getCourse().isPublished()).orElse(false)) throw closedTest();
         }
         return attempt;
     }

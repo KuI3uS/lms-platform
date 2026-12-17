@@ -32,8 +32,7 @@ public class QuestionImportService {
         Course course = module.getCourse();
         return new Settings(module.isSingleAttemptExam(), module.isExamOpen(), module.getExamQuestionCount(),
                 module.getExamDurationMinutes(), size, course.isPublished(), course.getContentLanguage(),
-                course.getBillingMode() != CourseBillingMode.FREE,
-                "LANGUAGE".equals(course.getCategory()) ? module.getCefrLevel() : null, module.isExamReviewPublished());
+                false, null, module.isExamReviewPublished());
     }
 
     @Transactional

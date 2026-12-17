@@ -74,6 +74,33 @@ class ClassTestPersistenceTest {
         assertEquals(410, assertThrows(org.springframework.web.server.ResponseStatusException.class,
                 () -> tests.focusStatus(first.id(), auth)).getStatusCode().value());
     }
+    @Test void practiceCatalogQueryCannotListPrivateRetiredOrFormalModuleQuestions() {
+        Question q = new Question(); q.setModule(module); q.setContent("Trening");
+        q = questions.saveAndFlush(q);
+        assertEquals(List.of(module.getCourse().getId()), questions.findPracticeCourseIds());
+        q.setExamOnly(true); questions.saveAndFlush(q);
+        assertTrue(questions.findPracticeCourseIds().isEmpty());
+        q.setExamOnly(false); q.setRetired(true); questions.saveAndFlush(q);
+        assertTrue(questions.findPracticeCourseIds().isEmpty());
+        q.setRetired(false); questions.saveAndFlush(q);
+        module.setSingleAttemptExam(true); modules.saveAndFlush(module);
+        assertTrue(questions.findPracticeCourseIds().isEmpty());
+    }
+    @Test void unpublishingCourseHidesFastStatusAndHistoryForStudentsWithoutDeletingAnything() {
+        Long id = module.getId();
+        String text = "PYTANIE 1\nPytanie testowe\nA. Opcja A\nB. Opcja B\nC. Opcja C\nD. Opcja D\nPOPRAWNA: B\n";
+        var preview = imports.preview(id, new Request(text, true, 1, 30, null));
+        imports.save(id, new Request(text, true, 1, 30, preview.previewToken()));
+        imports.availability(id, new Availability(true));
+        var first = tests.start(id, auth);
+        entityManager.flush(); entityManager.clear();
+        var course = courses.findById(module.getCourse().getId()).orElseThrow();
+        course.setPublished(false); courses.saveAndFlush(course); entityManager.clear();
+        assertTrue(attempts.findOpenTestStatus(first.id(), student.getId(), LocalDateTime.now(ZoneOffset.UTC)).isEmpty());
+        assertTrue(attempts.findVisibleHistory(student.getId(), false).isEmpty());
+        assertEquals(1, attempts.findVisibleHistory(student.getId(), true).size());
+        assertTrue(attempts.findByPublicId(first.id()).isPresent());
+    }
     @Test void onlyNewAttemptsUseChangedSettingsEvenWhileTheTestIsOpen() {
         Long id = module.getId();
         StringBuilder text = new StringBuilder("DZIAŁ: Sieci\n");

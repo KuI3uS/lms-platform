@@ -68,7 +68,7 @@ class QuestionImportServiceTest {
         module.getCourse().setPublished(true);
         module.getCourse().setPrice(java.math.BigDecimal.TEN);
         var settings = service.availability(7L, new Availability(true));
-        assertTrue(settings.open()); assertTrue(settings.requiresAccess());
+        assertTrue(settings.open()); assertFalse(settings.requiresAccess());
     }
     @Test void previewNeverWritesAndTheSaveIsPrivateAndIdempotent() {
         var preview = service.preview(7L, request(null));

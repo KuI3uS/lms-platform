@@ -141,8 +141,7 @@ export default function QuestionTextImport({ moduleId, revision, disabled, onImp
                 : "Sprawdzian otwarty dla uprawnionych uczniów")}</p>
             {settings.coursePublished === false && <p role="alert" className="text-sm text-amber-200">{t("Kurs jest szkicem. Opublikuj kurs przed udostępnieniem sprawdzianu.")}</p>}
             {settings.contentLanguage && <p className="text-sm">{t("Uczeń: Egzaminy INF → Sprawdziany. Język strony: {lang}.", { lang: settings.contentLanguage.toUpperCase() })}</p>}
-            {settings.requiresAccess && <p className="text-sm">{t("Wymagany jest aktywny dostęp do płatnego kursu.")}</p>}
-            {settings.requiredLevel && <p className="text-sm">{t("Wymagany odblokowany poziom: {level}.", { level: settings.requiredLevel })}</p>}
+            <p className="text-sm">{t("Sprawdzian jest bezpłatny dla wszystkich zalogowanych osób — także w płatnym kursie.")}</p>
             {settings.open && settings.reviewPublished && <p className="text-sm">{t("Aby wpuścić nowych uczniów, wybierz „Ukryj błędy” w panelu podejść.")}</p>}
             <p className="text-sm">{t("Pula: {pool} · Pytania: {count} · Czas: {minutes} min", { pool: settings.poolSize, count: settings.questionCount, minutes: settings.durationMinutes })}</p>
             <ExamSettings moduleId={moduleId} settings={settings} busy={busy} working={working}
