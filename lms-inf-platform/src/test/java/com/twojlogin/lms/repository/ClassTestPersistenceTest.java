@@ -74,6 +74,45 @@ class ClassTestPersistenceTest {
         assertEquals(410, assertThrows(org.springframework.web.server.ResponseStatusException.class,
                 () -> tests.focusStatus(first.id(), auth)).getStatusCode().value());
     }
+    @Test void bulkResetPersistsAuditPreservesScoresAndAllowsNewAttemptsWithoutOpeningTheExam() {
+        Long id = module.getId();
+        StringBuilder text = new StringBuilder();
+        for (int i = 1; i <= 10; i++) text.append("PYTANIE ").append(i)
+                .append("\nPytanie testowe ").append(i).append("\nA. Opcja A\nB. Opcja B\nC. Opcja C\nD. Opcja D\nPOPRAWNA: B\n\n");
+        var preview = imports.preview(id, new Request(text.toString(), true, 2, 30, null));
+        imports.save(id, new Request(text.toString(), true, 2, 30, preview.previewToken()));
+        imports.availability(id, new Availability(true));
+        var first = tests.start(id, auth);
+        var firstItem = attempts.findByPublicId(first.id()).orElseThrow().getQuestions().get(0);
+        var correct = firstItem.getQuestion().getAnswers().stream().filter(Answer::isCorrect).findFirst().orElseThrow();
+        tests.saveAnswers(first.id(), new ExamSaveRequest(List.of(new ExamAnswerRequest(firstItem.getQuestion().getId(), correct.getId())), 1), auth);
+        User other = new User(); other.setEmail("bulk-other@example.test"); other.setPassword("test-only"); other.setRole(Role.STUDENT);
+        other = users.saveAndFlush(other); when(access.currentUser(auth)).thenReturn(other);
+        var second = tests.start(id, auth);
+        tests.submitIfClassTest(second.id(), new ExamSubmitRequest(List.of(), 0, 1L), auth);
+        student.setClassTestBlockedUntil(LocalDateTime.now(ZoneOffset.UTC).plusMinutes(60)); users.saveAndFlush(student);
+        attempts.findByPublicId(first.id()).orElseThrow().setFocusBlockedUntil(student.getClassTestBlockedUntil());
+        imports.availability(id, new Availability(false));
+        var managedModule = modules.findById(id).orElseThrow(); managedModule.setExamReviewPublished(true); modules.saveAndFlush(managedModule);
+        User administrator = new User(); administrator.setEmail("bulk-admin@example.test"); administrator.setPassword("test-only"); administrator.setRole(Role.ADMIN);
+        administrator = users.saveAndFlush(administrator); when(access.currentUser(auth)).thenReturn(administrator);
+        var approved = tests.previewResetAll(id, auth);
+        assertEquals(2, approved.total()); assertEquals(1, approved.activeAttempts());
+        var request = new ClassTestAdminDto.ResetAllRequest("Powtórzenie całego sprawdzianu", "RESETUJ WSZYSTKIE", approved.resetToken());
+        var result = tests.adminResetAll(id, request, auth);
+        assertEquals(2, result.resetAttempts()); assertFalse(result.examOpen()); assertFalse(result.reviewPublished());
+        entityManager.flush(); entityManager.clear();
+        assertTrue(attempts.findResetCandidates(id).isEmpty());
+        var old = attempts.findByPublicId(first.id()).orElseThrow();
+        assertEquals(1, old.getCorrectAnswers()); assertEquals(2, old.getQuestions().size());
+        assertEquals(administrator.getId(), old.getAdminResetByUserId()); assertEquals(request.reason(), old.getAdminResetReason());
+        assertEquals(id, old.getArchivedAssessmentModuleId()); assertNull(old.getAssessmentModuleId());
+        assertNull(users.findById(student.getId()).orElseThrow().getClassTestBlockedUntil());
+        assertEquals(1, attempts.findVisibleHistory(student.getId(), true).size());
+        imports.availability(id, new Availability(true));
+        when(access.currentUser(auth)).thenReturn(users.findById(student.getId()).orElseThrow());
+        assertNotEquals(first.id(), tests.start(id, auth).id());
+    }
     @Test void practiceCatalogQueryCannotListPrivateRetiredOrFormalModuleQuestions() {
         Question q = new Question(); q.setModule(module); q.setContent("Trening");
         q = questions.saveAndFlush(q);

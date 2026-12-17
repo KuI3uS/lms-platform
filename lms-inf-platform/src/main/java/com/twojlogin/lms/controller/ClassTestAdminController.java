@@ -10,6 +10,10 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/admin/class-tests/{moduleId}")
 @PreAuthorize("hasRole('ADMIN')")
 public class ClassTestAdminController {
+    @ModelAttribute
+    public void preventCaching(jakarta.servlet.http.HttpServletResponse response) {
+        response.setHeader("Cache-Control", "no-store");
+    }
     private final ClassTestService service;
     public ClassTestAdminController(ClassTestService service) { this.service = service; }
     @GetMapping("/attempts")
@@ -21,6 +25,15 @@ public class ClassTestAdminController {
     public ResetResult reset(@PathVariable Long moduleId, @PathVariable String publicId,
                              @RequestBody ResetRequest request, Authentication authentication) {
         return service.adminReset(moduleId, publicId, request, authentication);
+    }
+    @GetMapping("/reset-all")
+    public ResetAllPreview previewResetAll(@PathVariable Long moduleId, Authentication authentication) {
+        return service.previewResetAll(moduleId, authentication);
+    }
+    @PostMapping("/reset-all")
+    public ResetAllResult resetAll(@PathVariable Long moduleId, @RequestBody ResetAllRequest request,
+                                   Authentication authentication) {
+        return service.adminResetAll(moduleId, request, authentication);
     }
     @GetMapping("/review")
     public ReviewSettings review(@PathVariable Long moduleId, Authentication authentication) {

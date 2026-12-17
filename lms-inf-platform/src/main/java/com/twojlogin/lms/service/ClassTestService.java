@@ -270,14 +270,95 @@ public class ClassTestService {
         if (attempt.getAdminResetAt() != null) return new ClassTestAdminDto.ResetResult(true, publicId);
         if (!moduleId.equals(attempt.getAssessmentModuleId())) throw new ResponseStatusException(HttpStatus.CONFLICT,
                 "Uczeń ma już nowsze podejście. Odśwież listę przed resetem.");
-        expire(attempt);
-        attempt.setAdminResetAt(utcNow()); attempt.setAdminResetByUserId(administrator.getId()); attempt.setAdminResetReason(reason);
-        if (attempt.getStatus() == ExamAttemptStatus.IN_PROGRESS) finish(attempt, false);
-        attempt.setArchivedAssessmentModuleId(moduleId); attempt.setAssessmentModuleId(null);
-        student.setClassTestBlockedUntil(null); users.save(student);
+        resetAttempt(attempt, student, administrator, moduleId, reason, utcNow(), true);
         attempts.saveAndFlush(attempt);
         // Keep the teacher's availability setting unchanged. No exam is opened for the class here.
         return new ClassTestAdminDto.ResetResult(true, publicId);
+    }
+
+    @Transactional(readOnly = true)
+    public ClassTestAdminDto.ResetAllPreview previewResetAll(Long moduleId, Authentication authentication) {
+        requireAdmin(authentication);
+        CourseModule module = modules.findById(moduleId).orElseThrow(() -> bad("Nie znaleziono sprawdzianu."));
+        if (!module.isSingleAttemptExam()) throw bad("Ten moduł nie jest sprawdzianem.");
+        var candidates = attempts.findResetCandidates(moduleId);
+        return new ClassTestAdminDto.ResetAllPreview(candidates.size(),
+                attempts.countByAssessmentModuleIdAndStatus(moduleId, ExamAttemptStatus.IN_PROGRESS),
+                resetToken(moduleId, candidates), module.isExamOpen(), module.isExamReviewPublished());
+    }
+
+    @Transactional
+    public ClassTestAdminDto.ResetAllResult adminResetAll(Long moduleId, ClassTestAdminDto.ResetAllRequest request,
+                                                         Authentication authentication) {
+        User administrator = requireAdmin(authentication);
+        String reason = request == null || request.reason() == null ? "" : request.reason().trim();
+        if (reason.length() < 5 || reason.length() > 500) throw bad("Podaj powód resetu: od 5 do 500 znaków.");
+        if (!"RESETUJ WSZYSTKIE".equals(request.confirmation()))
+            throw bad("Potwierdź reset wszystkich podejść, wpisując RESETUJ WSZYSTKIE.");
+        var candidates = attempts.findResetCandidates(moduleId);
+        requireResetSnapshot(moduleId, candidates, request.resetToken());
+        // Same lock order as start()/single reset: users first, then module, then attempts.
+        // Sorting user IDs also serialises overlapping bulk resets without reversing that order.
+        Map<Long, User> lockedStudents = new HashMap<>();
+        for (Long studentId : candidates.stream().map(ExamAttemptRepository.ResetCandidate::getStudentId).distinct().sorted().toList()) {
+            lockedStudents.put(studentId, users.findByIdForUpdate(studentId)
+                    .orElseThrow(() -> bad("Nie znaleziono ucznia.")));
+        }
+        CourseModule module = modules.findForExamUpdate(moduleId).orElseThrow(() -> bad("Nie znaleziono sprawdzianu."));
+        if (!module.isSingleAttemptExam()) throw bad("Ten moduł nie jest sprawdzianem.");
+        // A newly started/replaced attempt must never be reset using an older confirmation.
+        // A locking read is also a current read under MySQL REPEATABLE READ; a second
+        // ordinary SELECT could incorrectly reuse the transaction's earlier snapshot.
+        var current = attempts.findCurrentForBulkReset(moduleId);
+        String currentToken = resetTokenValues(moduleId, current.stream()
+                .map(item -> item.getUser().getId() + ":" + item.getPublicId()));
+        if (!currentToken.equals(request.resetToken())) throw staleReset();
+        int ended = 0;
+        LocalDateTime resetAt = utcNow();
+        for (ExamAttempt attempt : current) {
+            User student = lockedStudents.get(attempt.getUser().getId());
+            if (attempt.getExamType() != ExamType.CLASS_TEST || !moduleId.equals(attempt.getAssessmentModuleId())
+                    || attempt.getAdminResetAt() != null || student == null)
+                throw staleReset();
+            if (attempt.getStatus() == ExamAttemptStatus.IN_PROGRESS) ended++;
+            // A reset of this exam must not clear a newer cooldown from another exam.
+            boolean clearCooldown = Objects.equals(student.getClassTestBlockedUntil(), attempt.getFocusBlockedUntil());
+            resetAttempt(attempt, student, administrator, moduleId, reason, resetAt, clearCooldown);
+            attempts.save(attempt);
+        }
+        if (!candidates.isEmpty()) {
+            // Existing published reviews otherwise prevent the newly unlocked attempts.
+            // Exam availability itself is never changed by a reset.
+            module.setExamReviewPublished(false); modules.save(module);
+        }
+        attempts.flush();
+        return new ClassTestAdminDto.ResetAllResult(candidates.size(), ended, module.isExamOpen(), module.isExamReviewPublished());
+    }
+
+    private void resetAttempt(ExamAttempt attempt, User student, User administrator, Long moduleId,
+                              String reason, LocalDateTime resetAt, boolean clearCooldown) {
+        expire(attempt);
+        attempt.setAdminResetAt(resetAt); attempt.setAdminResetByUserId(administrator.getId()); attempt.setAdminResetReason(reason);
+        if (attempt.getStatus() == ExamAttemptStatus.IN_PROGRESS) finish(attempt, false);
+        attempt.setArchivedAssessmentModuleId(moduleId); attempt.setAssessmentModuleId(null);
+        if (clearCooldown) { student.setClassTestBlockedUntil(null); users.save(student); }
+    }
+
+    private static String resetToken(Long moduleId, List<ExamAttemptRepository.ResetCandidate> candidates) {
+        return resetTokenValues(moduleId, candidates.stream().map(item -> item.getStudentId() + ":" + item.getPublicId()));
+    }
+
+    private static String resetTokenValues(Long moduleId, java.util.stream.Stream<String> values) {
+        return QuestionImportService.digest("reset-all:" + moduleId + ":" + values.sorted().collect(Collectors.joining(",")));
+    }
+
+    private static void requireResetSnapshot(Long moduleId, List<ExamAttemptRepository.ResetCandidate> candidates, String token) {
+        if (!resetToken(moduleId, candidates).equals(token)) throw staleReset();
+    }
+
+    private static ResponseStatusException staleReset() {
+        return new ResponseStatusException(HttpStatus.CONFLICT,
+                "Lista podejść zmieniła się. Odśwież ją i ponownie potwierdź reset wszystkich podejść.");
     }
 
     @Transactional(readOnly = true)

@@ -30,6 +30,28 @@ public interface ExamAttemptRepository extends JpaRepository<ExamAttempt, Long> 
                                              @Param("now") java.time.LocalDateTime now);
 
     Optional<ExamAttempt> findByUserIdAndAssessmentModuleId(Long userId, Long moduleId);
+    interface ResetCandidate {
+        String getPublicId();
+        Long getStudentId();
+    }
+
+    @Query("""
+            select a.publicId as publicId, a.user.id as studentId from ExamAttempt a
+            where a.assessmentModuleId = :moduleId and a.adminResetAt is null
+              and a.examType = com.twojlogin.lms.entity.ExamType.CLASS_TEST
+            order by a.user.id, a.publicId
+            """)
+    List<ResetCandidate> findResetCandidates(@Param("moduleId") Long moduleId);
+
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select a from ExamAttempt a
+            where a.assessmentModuleId = :moduleId and a.adminResetAt is null
+              and a.examType = com.twojlogin.lms.entity.ExamType.CLASS_TEST
+            order by a.user.id, a.publicId
+            """)
+    List<ExamAttempt> findCurrentForBulkReset(@Param("moduleId") Long moduleId);
+
     long countByAssessmentModuleIdAndStatus(Long moduleId, ExamAttemptStatus status);
 
     @org.springframework.data.jpa.repository.EntityGraph(attributePaths = "user")
