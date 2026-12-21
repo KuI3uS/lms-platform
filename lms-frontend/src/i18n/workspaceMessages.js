@@ -1,5 +1,8 @@
 // UI only. Course text, answers, code and student input stay in their authored language.
 export default {
+    "Nie otrzymano potwierdzenia zmiany na czas. Sprawdź aktualny status przed ponowieniem.": { en: "Change confirmation did not arrive in time. Check the current status before trying again.", es: "La confirmación del cambio no llegó a tiempo. Comprueba el estado actual antes de reintentar." },
+    "Zamówienia odświeżają się automatycznie co 10 sekund oraz po powrocie do tego okna.": { en: "Orders refresh automatically every 10 seconds and when you return to this window.", es: "Los pedidos se actualizan automáticamente cada 10 segundos y al volver a esta ventana." },
+    "Nie udało się odświeżyć zamówień. Wyświetlane dane mogą być nieaktualne. Ponowimy próbę automatycznie.": { en: "Could not refresh orders. The displayed information may be outdated. We will retry automatically.", es: "No se han podido actualizar los pedidos. La información mostrada puede estar desactualizada. Se reintentará automáticamente." },
     "Zamknij menu": { en: "Close menu", es: "Cerrar menú" },
     "Menu główne": { en: "Main menu", es: "Menú principal" },
     "Twoja przestrzeń nauki": { en: "Your learning space", es: "Tu espacio de aprendizaje" },

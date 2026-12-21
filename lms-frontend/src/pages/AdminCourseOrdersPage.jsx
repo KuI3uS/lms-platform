@@ -1,5 +1,5 @@
 import { useLocale } from "../context/LocaleContext.jsx";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
     BsCheckCircleFill,
     BsClockHistory,
@@ -7,6 +7,7 @@ import {
     BsXCircle
 } from "react-icons/bs";
 import { apiFetch } from "../api/api";
+import { ADMIN_ORDERS_TIMEOUT_MS, createAdminOrdersFeed } from "../utils/adminOrdersFeed.js";
 
 function formatPrice(value, locale) {
     return new Intl.NumberFormat(locale, {
@@ -21,38 +22,53 @@ export default function AdminCourseOrdersPage() {
     const [loading, setLoading] = useState(true);
     const [busyId, setBusyId] = useState(null);
     const [error, setError] = useState("");
+    const [refreshError, setRefreshError] = useState("");
+    const feedRef = useRef(null);
 
     useEffect(() => {
-        let active = true;
-        apiFetch("/course-orders/admin")
-            .then((data) => {
-                if (active) setOrders(data || []);
-            })
-            .catch((loadError) => {
-                if (active) setError(loadError.message || "Nie udało się pobrać zamówień.");
-            })
-            .finally(() => {
-                if (active) setLoading(false);
-            });
+        const feed = createAdminOrdersFeed({
+            read: options => apiFetch("/course-orders/admin", options),
+            onOrders: setOrders,
+            onError: failure => setRefreshError(failure
+                ? "Nie udało się odświeżyć zamówień. Wyświetlane dane mogą być nieaktualne. Ponowimy próbę automatycznie."
+                : ""),
+            onSettled: () => setLoading(false),
+            isVisible: () => document.visibilityState !== "hidden"
+        });
+        feedRef.current = feed;
+        const resume = () => { void feed.visibilityChanged(); };
+        const focus = () => { void feed.refresh(); };
+        void feed.start();
+        document.addEventListener("visibilitychange", resume);
+        window.addEventListener("focus", focus);
         return () => {
-            active = false;
+            feed.stop();
+            document.removeEventListener("visibilitychange", resume);
+            window.removeEventListener("focus", focus);
+            if (feedRef.current === feed) feedRef.current = null;
         };
     }, []);
 
     const update = async (orderId, action) => {
+        const feed = feedRef.current;
+        if (!feed?.beginMutation()) return;
         try {
             setBusyId(orderId);
             setError("");
             const updated = await apiFetch(`/course-orders/${orderId}/${action}`, {
-                method: "PUT"
+                method: "PUT", timeoutMs: ADMIN_ORDERS_TIMEOUT_MS
             });
+            if (!feed.isActive()) return;
             setOrders((current) => current.map(
                 (order) => order.id === orderId ? updated : order
             ));
         } catch (updateError) {
-            setError(updateError.message || "Nie udało się zmienić zamówienia.");
+            if (feed.isActive()) setError(updateError.code === "REQUEST_TIMEOUT"
+                ? "Nie otrzymano potwierdzenia zmiany na czas. Sprawdź aktualny status przed ponowieniem."
+                : updateError.message || "Nie udało się zmienić zamówienia.");
         } finally {
-            setBusyId(null);
+            if (feed.isActive()) setBusyId(null);
+            void feed.finishMutation();
         }
     };
 
@@ -62,11 +78,17 @@ export default function AdminCourseOrdersPage() {
                 <p className="text-xs font-black uppercase tracking-[0.3em] text-blue-300">{t("Administracja")}</p>
                 <h1 className="mt-3 text-4xl font-black sm:text-5xl">{t("Zamówienia kursów")}</h1>
                 <p className="mt-4 max-w-3xl text-slate-300">{t("Potwierdzenie płatności automatycznie tworzy aktywny dostęp do kursu i wysyła powiadomienie uczniowi.")}</p>
+                <p className="mt-3 text-sm text-slate-400">{t("Zamówienia odświeżają się automatycznie co 10 sekund oraz po powrocie do tego okna.")}</p>
             </section>
 
             {error && (
                 <div className="rounded-2xl border border-red-500/30 bg-red-500/10 p-4 text-red-200">
-                    {error}
+                    {t(error)}
+                </div>
+            )}
+            {refreshError && (
+                <div role="status" className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-amber-100">
+                    {t(refreshError)}
                 </div>
             )}
 
@@ -124,14 +146,14 @@ export default function AdminCourseOrdersPage() {
                                     <div className="flex gap-2">
                                         <button
                                             type="button"
-                                            disabled={busyId === order.id}
+                                            disabled={busyId !== null}
                                             onClick={() => update(order.id, "confirm")}
                                             className="flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 font-black text-emerald-950 disabled:opacity-50"
                                         >
                                             <BsCreditCard />{t(" Potwierdź")}</button>
                                         <button
                                             type="button"
-                                            disabled={busyId === order.id}
+                                            disabled={busyId !== null}
                                             onClick={() => update(order.id, "cancel")}
                                             className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-2.5 font-black text-red-200 disabled:opacity-50"
                                         >{t("Anuluj")}</button>
