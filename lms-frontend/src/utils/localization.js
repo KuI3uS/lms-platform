@@ -3,6 +3,7 @@ import publicMessages from "../i18n/publicMessages.js";
 import studentMessages from "../i18n/studentMessages.js";
 import workspaceMessages from "../i18n/workspaceMessages.js";
 import catalogMessages from "../i18n/catalogMessages.js";
+import stripeMessages from "../i18n/stripeMessages.js";
 import extraMessages1 from "../i18n/extraMessages1.js";
 import extraMessages2 from "../i18n/extraMessages2.js";
 import extraMessages3 from "../i18n/extraMessages3.js";
@@ -21,7 +22,7 @@ export const SUPPORTED_LANGUAGES = Object.freeze([
     { value: "en", label: "English", short: "EN", locale: "en-GB" },
     { value: "es", label: "Español", short: "ES", locale: "es-ES" }
 ]);
-export const UI_MESSAGES = { ...extraMessages1, ...extraMessages2, ...extraMessages3, ...extraMessages4, ...publicMessages, ...studentMessages, ...workspaceMessages, ...coreMessages, ...runnerMessages, ...courseLocaleMessages, ...homeDesignMessages, ...workspaceDesignMessages, ...stageExportMessages, ...publicLearningMessages, ...courseImportMessages, ...questionImportMessages, ...catalogMessages };
+export const UI_MESSAGES = { ...extraMessages1, ...extraMessages2, ...extraMessages3, ...extraMessages4, ...publicMessages, ...studentMessages, ...workspaceMessages, ...coreMessages, ...runnerMessages, ...courseLocaleMessages, ...homeDesignMessages, ...workspaceDesignMessages, ...stageExportMessages, ...publicLearningMessages, ...courseImportMessages, ...questionImportMessages, ...catalogMessages, ...stripeMessages };
 
 export function normalizeUiLanguage(value) {
     const code = String(value || "").toLowerCase().split(/[-_]/)[0];

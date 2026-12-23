@@ -17,6 +17,7 @@ import { apiFetch } from "../api/api";
 import { fetchLearningStats } from "../api/learningStats";
 import { getCourseCover } from "../utils/courseCover";
 import { resolveCoursePaymentUrl } from "../utils/paymentLinks";
+import { usesStripeCheckout } from "../utils/stripeCheckout";
 
 function formatPrice(value, dateLocale) {
     return new Intl.NumberFormat(dateLocale, {
@@ -38,6 +39,10 @@ export default function CourseCheckoutPage() {
     const [busy, setBusy] = useState(false);
     const [copied, setCopied] = useState(false);
     const [error, setError] = useState("");
+    const [syncError, setSyncError] = useState(false);
+    const stripeCheckout = usesStripeCheckout(course, order, purchaseType);
+    const pendingOrderId = order?.id;
+    const pendingOrderStatus = order?.status;
 
     const title = useMemo(
         () => course?.title || course?.name || t("Kurs EduHub"),
@@ -100,23 +105,31 @@ export default function CourseCheckoutPage() {
     }, [courseId]);
 
     useEffect(() => {
-        if (!order || order.status !== "PENDING") return undefined;
-
-        const timer = window.setInterval(() => {
-            apiFetch("/course-orders/my")
-                .then((orders) => {
-                    const current = (orders || []).find((item) => item.id === order.id);
-                    if (!current) return;
-                    setOrder(current);
-                    if (current.status === "PAID") {
-                        setCourse((value) => value ? { ...value, canAccess: true } : value);
-                    }
-                })
-                .catch(() => {});
-        }, 10000);
-
-        return () => window.clearInterval(timer);
-    }, [order]);
+        if (!pendingOrderId || pendingOrderStatus !== "PENDING") return undefined;
+        let active = true;
+        let pending = false;
+        const controller = new AbortController();
+        const refresh = async () => {
+            if (pending || document.visibilityState === "hidden") return;
+            pending = true;
+            try {
+                const result = await apiFetch(stripeCheckout ? `/payments/stripe/sync/${pendingOrderId}` : "/course-orders/my", {
+                    method: stripeCheckout ? "POST" : "GET", signal: controller.signal, timeoutMs: 15000
+                });
+                const current = stripeCheckout ? result : (result || []).find(item => item.id === pendingOrderId);
+                if (!active || !current) return;
+                setOrder(current);
+                setSyncError(false);
+                if (current.status === "PAID") setCourse(value => value ? { ...value, canAccess: true } : value);
+            } catch {
+                if (active && !controller.signal.aborted) setSyncError(true);
+            } finally { pending = false; }
+        };
+        refresh();
+        const timer = window.setInterval(refresh, 10000);
+        document.addEventListener("visibilitychange", refresh);
+        return () => { active = false; controller.abort(); window.clearInterval(timer); document.removeEventListener("visibilitychange", refresh); };
+    }, [pendingOrderId, pendingOrderStatus, stripeCheckout]);
 
     const createOrder = async () => {
         try {
@@ -135,7 +148,7 @@ export default function CourseCheckoutPage() {
                 navigate(`/modules/${courseId}`, { replace: true });
                 return;
             }
-            if (course?.billingMode === "MONTHLY_OPTIONS") {
+            if (usesStripeCheckout(course, created, purchaseType)) {
                 await openStripeCheckout(created.id);
             }
         } catch (purchaseError) {
@@ -204,10 +217,10 @@ export default function CourseCheckoutPage() {
                     <div className="grid gap-4 p-6 sm:grid-cols-3 sm:p-8">
                         <Info
                             icon={<BsLockFill />}
-                            title={purchaseType === "SUBSCRIPTION" ? t("Abonament 30-dniowy") : purchaseType === "THIRTY_DAYS" ? t("Dostęp na 30 dni") : t("Dostęp na stałe")}
+                            title={purchaseType === "SUBSCRIPTION" ? t("Abonament miesięczny") : purchaseType === "THIRTY_DAYS" ? t("Dostęp na 30 dni") : t("Dostęp na stałe")}
                             text={purchaseType === "SUBSCRIPTION" ? t("Odnawia się automatycznie co miesiąc.") : purchaseType === "THIRTY_DAYS" ? t("Jedna płatność bez automatycznego odnowienia.") : t("Kurs zostaje w Twojej bibliotece.")}
                         />
-                        <Info icon={<BsShieldCheck />} title={t("Bezpieczna aktywacja")} text={t("Dostęp nadaje backend po potwierdzeniu.")} />
+                        <Info icon={<BsShieldCheck />} title={t("Bezpieczna aktywacja")} text={t("Dostęp zostanie aktywowany po potwierdzeniu wpłaty.")} />
                         <Info icon={<BsCheckCircleFill />} title={t("Pełna zawartość")} text={t("Lekcje, egzaminy i certyfikat.")} />
                     </div>
                 </section>
@@ -222,7 +235,7 @@ export default function CourseCheckoutPage() {
                                     <span className="mt-1 block text-xs text-slate-500">{formatPrice(course.price, dateLocale)}</span>
                                 </button>
                                 <button type="button" onClick={() => { setPurchaseType("SUBSCRIPTION"); setSelectedDiscountPercent(0); }} className={`rounded-xl border p-3 text-left transition ${purchaseType === "SUBSCRIPTION" ? "border-violet-300 bg-violet-300/10" : "border-white/10 bg-black/20"}`}>
-                                    <span className="block text-sm font-black">{t("Abonament 30 dni")}</span>
+                                    <span className="block text-sm font-black">{t("Abonament miesięczny")}</span>
                                     <span className="mt-1 block text-xs text-slate-500">{formatPrice(course.monthlyPrice, dateLocale)}{" "}{t("/ mies.")}</span>
                                 </button>
                             </div>
@@ -260,13 +273,14 @@ export default function CourseCheckoutPage() {
                             <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-amber-100">
                                 <div className="flex items-center gap-3 font-black">
                                     <BsHourglassSplit />{" "}{t("Oczekuje na potwierdzenie")}</div>
-                                <p className="mt-2 text-sm text-amber-100/70">{t("Po płatności administrator potwierdzi zamówienie, a")}{" "}{purchaseType === "SUBSCRIPTION" ? t("miesięczny ") : ""}{t("dostęp włączy się automatycznie.")}</p>
+                                <p className="mt-2 text-sm text-amber-100/70">{stripeCheckout ? t("Po potwierdzeniu wpłaty przez Stripe zamówienie zostanie opłacone, a kurs odblokuje się automatycznie. Status sprawdzamy co 10 sekund.") : <>{t("Po płatności administrator potwierdzi zamówienie, a")}{" "}{purchaseType === "SUBSCRIPTION" ? t("miesięczny ") : ""}{t("dostęp włączy się automatycznie.")}</>}</p>
+                                {stripeCheckout && syncError && <p role="status" className="mt-2 text-sm text-amber-100">{t("Nie udało się teraz sprawdzić wpłaty. Ponowimy sprawdzenie automatycznie. Jeśli już zapłacono, poczekaj na potwierdzenie.")}</p>}
                             </div>
                             <div className="rounded-2xl bg-black/25 p-4">
                                 <p className="text-xs uppercase tracking-wider text-slate-500">{t("Numer zamówienia")}</p>
                                 <p className="mt-1 break-all font-mono font-bold text-cyan-300">{order.reference}</p>
                             </div>
-                            {course?.billingMode === "MONTHLY_OPTIONS" ? (
+                            {stripeCheckout ? (
                                 <button type="button" disabled={busy} onClick={async () => { try { setBusy(true); setError(""); await openStripeCheckout(order.id); } catch (paymentError) { setError(paymentError.message); } finally { setBusy(false); } }} className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-violet-500 to-blue-600 px-5 py-4 font-black disabled:opacity-60">
                                     <BsCreditCard />{" "}{t("Wznów bezpieczną płatność")}</button>
                             ) : paymentUrl ? (

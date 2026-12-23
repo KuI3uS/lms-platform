@@ -23,6 +23,7 @@ export default function AdminCourseOrdersPage() {
     const [busyId, setBusyId] = useState(null);
     const [error, setError] = useState("");
     const [refreshError, setRefreshError] = useState("");
+    const [notice, setNotice] = useState("");
     const feedRef = useRef(null);
 
     useEffect(() => {
@@ -55,13 +56,17 @@ export default function AdminCourseOrdersPage() {
         try {
             setBusyId(orderId);
             setError("");
-            const updated = await apiFetch(`/course-orders/${orderId}/${action}`, {
-                method: "PUT", timeoutMs: ADMIN_ORDERS_TIMEOUT_MS
+            setNotice("");
+            const updated = await apiFetch(action === "stripe" ? `/payments/stripe/sync/${orderId}` : `/course-orders/${orderId}/${action}`, {
+                method: action === "stripe" ? "POST" : "PUT", timeoutMs: ADMIN_ORDERS_TIMEOUT_MS
             });
             if (!feed.isActive()) return;
             setOrders((current) => current.map(
                 (order) => order.id === orderId ? updated : order
             ));
+            if (action === "stripe") setNotice(updated.status === "PAID"
+                ? "Stripe potwierdził wpłatę. Dostęp do kursu jest aktywny."
+                : "Zamówienie nadal oczekuje na potwierdzenie płatności.");
         } catch (updateError) {
             if (feed.isActive()) setError(updateError.code === "REQUEST_TIMEOUT"
                 ? "Nie otrzymano potwierdzenia zmiany na czas. Sprawdź aktualny status przed ponowieniem."
@@ -91,6 +96,7 @@ export default function AdminCourseOrdersPage() {
                     {t(refreshError)}
                 </div>
             )}
+            {notice && <p role="status" className="rounded-2xl border border-cyan-500/30 bg-cyan-500/10 p-4 text-cyan-100">{t(notice)}</p>}
 
             {loading ? (
                 <div className="flex min-h-64 items-center justify-center">
@@ -147,10 +153,10 @@ export default function AdminCourseOrdersPage() {
                                         <button
                                             type="button"
                                             disabled={busyId !== null}
-                                            onClick={() => update(order.id, "confirm")}
+                                            onClick={() => update(order.id, order.paymentProvider === "STRIPE" ? "stripe" : "confirm")}
                                             className="flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 font-black text-emerald-950 disabled:opacity-50"
                                         >
-                                            <BsCreditCard />{t(" Potwierdź")}</button>
+                                            <BsCreditCard />{order.paymentProvider === "STRIPE" ? t("Sprawdź w Stripe") : t(" Potwierdź")}</button>
                                         <button
                                             type="button"
                                             disabled={busyId !== null}
