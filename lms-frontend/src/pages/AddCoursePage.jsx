@@ -330,19 +330,10 @@ export default function AddCoursePage() {
                             </div>
                         </fieldset>
 
-                        {(course.billingMode === "ONE_TIME" || course.billingMode === "FLEXIBLE") && (
-                            <label className="block space-y-2">
-                                <span className="text-sm font-bold text-slate-300">{t("Link do płatności jednorazowej")}</span>
-                                <input name="paymentUrl" type="url" value={course.paymentUrl} onChange={updateField} placeholder={t("https://checkout.revolut.com/pay/...")} className={fieldClass} />
-                            </label>
-                        )}
-
-                        {(course.billingMode === "SUBSCRIPTION" || course.billingMode === "FLEXIBLE") && (
-                            <label className="block space-y-2">
-                                <span className="text-sm font-bold text-slate-300">{t("Link do płatności miesięcznej")}</span>
-                                <input name="monthlyPaymentUrl" type="url" value={course.monthlyPaymentUrl} onChange={updateField} placeholder={t("https://checkout.revolut.com/pay/...")} className={fieldClass} />
-                                <span className="block text-xs leading-5 text-slate-500">{t("Po zatwierdzeniu płatności dostęp będzie aktywny przez jeden miesiąc.")}</span>
-                            </label>
+                        {course.billingMode !== "FREE" && (
+                            <p className="rounded-xl border border-cyan-400/20 bg-cyan-400/5 p-3 text-sm text-cyan-200">
+                                {t("Nowe zamówienia obsługuje Stripe. Płatność i dostęp zostaną potwierdzone automatycznie.")}
+                            </p>
                         )}
 
                         <label className="block space-y-2">

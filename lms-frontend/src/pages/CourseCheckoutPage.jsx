@@ -40,7 +40,7 @@ export default function CourseCheckoutPage() {
     const [copied, setCopied] = useState(false);
     const [error, setError] = useState("");
     const [syncError, setSyncError] = useState(false);
-    const stripeCheckout = usesStripeCheckout(course, order, purchaseType);
+    const stripeCheckout = usesStripeCheckout(course, order);
     const pendingOrderId = order?.id;
     const pendingOrderStatus = order?.status;
 
@@ -148,7 +148,7 @@ export default function CourseCheckoutPage() {
                 navigate(`/modules/${courseId}`, { replace: true });
                 return;
             }
-            if (usesStripeCheckout(course, created, purchaseType)) {
+            if (usesStripeCheckout(course, created)) {
                 await openStripeCheckout(created.id);
             }
         } catch (purchaseError) {
@@ -186,6 +186,7 @@ export default function CourseCheckoutPage() {
     return (
         <div className="mx-auto max-w-6xl space-y-7 text-white">
             <CourseLanguageNotice course={course} />
+            {!course?.canAccess && course?.billingMode !== "FREE" && <button type="button" onClick={() => navigate("/access-code")} className="rounded-xl border border-cyan-400/30 bg-cyan-400/5 px-4 py-2 text-sm font-bold text-cyan-200">{t("Mam kod promocyjny lub kod dostępu")}</button>}
             <button
                 type="button"
                 onClick={() => navigate("/courses")}
