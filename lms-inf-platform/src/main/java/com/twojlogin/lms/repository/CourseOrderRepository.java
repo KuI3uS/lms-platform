@@ -10,8 +10,22 @@ import java.util.Optional;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.data.jpa.repository.Lock;
+import jakarta.persistence.LockModeType;
 
 public interface CourseOrderRepository extends JpaRepository<CourseOrder, Long> {
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select o from CourseOrder o where o.id = :id")
+    Optional<CourseOrder> findByIdForUpdate(@Param("id") Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select o from CourseOrder o where o.reference = :reference")
+    Optional<CourseOrder> findByReferenceForUpdate(@Param("reference") String reference);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select o from CourseOrder o where o.stripeSubscriptionId = :subscriptionId order by o.createdAt desc")
+    List<CourseOrder> findByStripeSubscriptionIdForUpdate(@Param("subscriptionId") String subscriptionId);
 
     Optional<CourseOrder> findFirstByUserIdAndCourseIdAndStatusOrderByCreatedAtDesc(
             Long userId,

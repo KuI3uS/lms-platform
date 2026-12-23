@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.twojlogin.lms.entity.CourseOrder;
 import com.twojlogin.lms.entity.CourseOrderStatus;
 import com.twojlogin.lms.entity.CoursePurchaseType;
+import com.twojlogin.lms.entity.CoursePaymentRouting;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -22,6 +23,7 @@ public record CourseOrderDto(
         CourseOrderStatus status,
         CoursePurchaseType purchaseType,
         String paymentUrl,
+        String paymentProvider,
         LocalDateTime createdAt,
         LocalDateTime paidAt,
         LocalDateTime accessUntil,
@@ -43,11 +45,12 @@ public record CourseOrderDto(
                 order.getCurrency(),
                 order.getStatus(),
                 order.getPurchaseType(),
-                includePaymentUrl && order.getDiscountAmount().signum() == 0
+                includePaymentUrl && !CoursePaymentRouting.usesStripe(order) && order.getDiscountAmount().signum() == 0
                         ? order.getPurchaseType() == CoursePurchaseType.SUBSCRIPTION
                                 ? order.getCourse().getMonthlyPaymentUrl()
                                 : order.getCourse().getPaymentUrl()
                         : null,
+                CoursePaymentRouting.usesStripe(order) ? "STRIPE" : "EXTERNAL",
                 order.getCreatedAt(),
                 order.getPaidAt(),
                 order.getAccessUntil(),

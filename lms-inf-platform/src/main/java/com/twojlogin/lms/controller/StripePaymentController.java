@@ -1,6 +1,7 @@
 package com.twojlogin.lms.controller;
 
 import com.twojlogin.lms.dto.StripeCheckoutDto;
+import com.twojlogin.lms.dto.CourseOrderDto;
 import com.twojlogin.lms.service.StripeCheckoutService;
 import com.twojlogin.lms.service.StripeWebhookService;
 import org.springframework.http.HttpStatus;
@@ -30,5 +31,10 @@ public class StripePaymentController {
             @RequestHeader("Stripe-Signature") String signature
     ) {
         webhookService.handle(payload, signature);
+    }
+
+    @PostMapping("/sync/{orderId}")
+    public CourseOrderDto sync(@PathVariable Long orderId, Authentication authentication) {
+        return checkoutService.sync(orderId, authentication);
     }
 }

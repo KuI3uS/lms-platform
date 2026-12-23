@@ -15,34 +15,45 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.LocalDateTime;
+import java.util.Objects;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 @Service
 public class StripeWebhookService {
     private static final ObjectMapper JSON = JsonMapper.builder().build();
+    private static final Logger LOG = LoggerFactory.getLogger(StripeWebhookService.class);
     private final StripeProperties properties;
     private final StripeWebhookEventRepository eventRepository;
     private final CourseOrderService orderService;
+    private final StripePaymentFulfillment fulfillment;
 
     public StripeWebhookService(
             StripeProperties properties,
             StripeWebhookEventRepository eventRepository,
-            CourseOrderService orderService
+            CourseOrderService orderService,
+            StripePaymentFulfillment fulfillment
     ) {
         this.properties = properties;
         this.eventRepository = eventRepository;
         this.orderService = orderService;
+        this.fulfillment = fulfillment;
     }
 
     @Transactional
     public void handle(String payload, String signature) {
-        if (!properties.webhookConfigured()) {
+        if (!properties.webhookConfigured() || !properties.checkoutConfigured()) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Webhook Stripe nie jest skonfigurowany");
         }
         final Event verified;
         try {
             verified = Webhook.constructEvent(payload, signature, properties.getWebhookSecret());
         } catch (SignatureVerificationException | RuntimeException exception) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Nieprawidłowy podpis Stripe", exception);
+            LOG.warn("Rejected Stripe webhook signature");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Nieprawidłowy podpis Stripe");
+        }
+        if (!Objects.equals(verified.getLivemode(), properties.liveMode())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Niezgodne środowisko Stripe");
         }
         if (eventRepository.existsById(verified.getId())) return;
 
@@ -50,20 +61,15 @@ public class StripeWebhookService {
         JsonNode object = root.path("data").path("object");
         switch (verified.getType()) {
             case "checkout.session.completed", "checkout.session.async_payment_succeeded" -> {
-                if (!"unpaid".equalsIgnoreCase(object.path("payment_status").asText(""))) {
-                    String reference = object.path("client_reference_id").asText("");
+                if ("paid".equals(object.path("payment_status").asText(""))) {
                     String sessionId = object.path("id").asText("");
-                    String subscriptionId = nullableText(object.path("subscription"));
-                    if (!reference.isBlank()) {
-                        orderService.confirmStripePayment(reference, sessionId, subscriptionId);
+                    if (sessionId.isBlank() || !fulfillment.completeCheckout(sessionId)) {
+                        throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Oczekiwanie na potwierdzenie płatności Stripe");
                     }
                 }
             }
             case "invoice.paid" -> {
-                if ("subscription_cycle".equals(object.path("billing_reason").asText(""))) {
-                    String subscriptionId = subscriptionId(object);
-                    if (subscriptionId != null) orderService.renewStripeSubscription(subscriptionId);
-                }
+                fulfillment.invoicePaid(object);
             }
             case "invoice.payment_failed" -> {
                 String subscriptionId = subscriptionId(object);
@@ -81,12 +87,11 @@ public class StripeWebhookService {
         processed.setEventType(verified.getType());
         processed.setProcessedAt(LocalDateTime.now());
         eventRepository.save(processed);
+        LOG.info("Stripe event processed: id={}, type={}", verified.getId(), verified.getType());
     }
 
     private String subscriptionId(JsonNode invoice) {
-        String direct = nullableText(invoice.path("subscription"));
-        if (direct != null) return direct;
-        return nullableText(invoice.path("parent").path("subscription_details").path("subscription"));
+        return StripePaymentFulfillment.subscriptionId(invoice);
     }
 
     private String nullableText(JsonNode node) {

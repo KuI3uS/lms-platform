@@ -15,6 +15,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.UUID;
+import java.util.Objects;
 
 @Service
 public class CourseOrderService {
@@ -165,7 +166,7 @@ public class CourseOrderService {
     @Transactional
     public CourseOrderDto confirm(Long orderId, Authentication authentication) {
         User admin = accessService.currentUser(authentication);
-        CourseOrder order = orderRepository.findById(orderId)
+        CourseOrder order = orderRepository.findByIdForUpdate(orderId)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
                         "Nie znaleziono zamówienia"
@@ -211,7 +212,7 @@ public class CourseOrderService {
 
     @Transactional
     public CourseOrderDto cancel(Long orderId) {
-        CourseOrder order = orderRepository.findById(orderId)
+        CourseOrder order = orderRepository.findByIdForUpdate(orderId)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
                         "Nie znaleziono zamówienia"
@@ -371,18 +372,31 @@ public class CourseOrderService {
     public void confirmStripePayment(
             String reference,
             String checkoutSessionId,
-            String subscriptionId
+            String subscriptionId,
+            BigDecimal paidAmount,
+            String currency,
+            LocalDateTime periodEnd
     ) {
-        CourseOrder order = orderRepository.findByReference(reference)
+        CourseOrder order = orderRepository.findByReferenceForUpdate(reference)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-        order.setStripeCheckoutSessionId(checkoutSessionId);
+        if (order.getStatus() == CourseOrderStatus.CANCELLED
+                || !Objects.equals(order.getStripeCheckoutSessionId(), checkoutSessionId)
+                || order.getAmount().compareTo(paidAmount) != 0
+                || !order.getCurrency().equalsIgnoreCase(currency)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Płatność Stripe nie odpowiada zamówieniu");
+        }
+        boolean recurring = order.getPurchaseType() == CoursePurchaseType.SUBSCRIPTION;
+        if (recurring && (subscriptionId == null || subscriptionId.isBlank() || periodEnd == null)
+                || !recurring && subscriptionId != null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Niezgodny wariant płatności Stripe");
+        }
+        if (order.getStatus() == CourseOrderStatus.PAID) return;
         order.setStripeSubscriptionId(subscriptionId);
         if (order.getStatus() != CourseOrderStatus.PAID) {
             order.setStatus(CourseOrderStatus.PAID);
             order.setPaidAt(now());
-            CourseEnrollment enrollment = activateEnrollment(
-                    order.getUser(), order.getCourse(), EnrollmentSource.PURCHASE, order.getPurchaseType()
-            );
+            CourseEnrollment enrollment = recurring ? activateStripeSubscription(order, periodEnd)
+                    : activateEnrollment(order.getUser(), order.getCourse(), EnrollmentSource.PURCHASE, order.getPurchaseType());
             order.setAccessUntil(enrollment.getAccessExpiresAt());
             notificationService.create(
                     order.getUser(), NotificationType.COURSE_ACCESS,
@@ -395,16 +409,32 @@ public class CourseOrderService {
     }
 
     @Transactional
-    public void renewStripeSubscription(String subscriptionId) {
-        CourseOrder order = orderRepository
-                .findFirstByStripeSubscriptionIdOrderByCreatedAtDesc(subscriptionId)
-                .orElse(null);
+    public void renewStripeSubscription(String subscriptionId, LocalDateTime periodEnd, BigDecimal invoiceTotal, String currency) {
+        CourseOrder order = orderRepository.findByStripeSubscriptionIdForUpdate(subscriptionId).stream().findFirst().orElse(null);
         if (order == null || order.getStatus() != CourseOrderStatus.PAID) return;
-        CourseEnrollment enrollment = activateEnrollment(
-                order.getUser(), order.getCourse(), EnrollmentSource.PURCHASE, CoursePurchaseType.SUBSCRIPTION
-        );
+        if (order.getPurchaseType() != CoursePurchaseType.SUBSCRIPTION || periodEnd == null
+                || order.getAmount().compareTo(invoiceTotal) != 0 || !order.getCurrency().equalsIgnoreCase(currency)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Faktura Stripe nie odpowiada abonamentowi");
+        }
+        CourseEnrollment enrollment = activateStripeSubscription(order, periodEnd);
         order.setAccessUntil(enrollment.getAccessExpiresAt());
         orderRepository.save(order);
+    }
+
+    private CourseEnrollment activateStripeSubscription(CourseOrder order, LocalDateTime periodEnd) {
+        CourseEnrollment enrollment = enrollmentRepository.findByUserIdAndCourseId(order.getUser().getId(), order.getCourse().getId())
+                .orElseGet(CourseEnrollment::new);
+        // Preserve lifetime access and never shorten a later paid period. Using
+        // the invoice's absolute end also makes duplicate/out-of-order events safe.
+        if (enrollment.isActive() && enrollment.getAccessExpiresAt() == null) return enrollment;
+        LocalDateTime existing = enrollment.getAccessExpiresAt();
+        enrollment.setUser(order.getUser());
+        enrollment.setCourse(order.getCourse());
+        enrollment.setSource(EnrollmentSource.PURCHASE);
+        enrollment.setActive(true);
+        if (enrollment.getEnrolledAt() == null) enrollment.setEnrolledAt(now());
+        enrollment.setAccessExpiresAt(existing != null && existing.isAfter(periodEnd) ? existing : periodEnd);
+        return enrollmentRepository.save(enrollment);
     }
 
     @Transactional

@@ -158,7 +158,7 @@ class CourseOrderServiceTest {
         order.setCreatedAt(LocalDateTime.now());
 
         when(accessService.currentUser(authentication)).thenReturn(admin);
-        when(orderRepository.findById(10L)).thenReturn(Optional.of(order));
+        when(orderRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(order));
         when(enrollmentRepository.findByUserIdAndCourseId(7L, 5L))
                 .thenReturn(Optional.empty());
 

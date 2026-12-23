@@ -12,6 +12,7 @@ public class StripeProperties {
 
     public boolean checkoutConfigured() { return apiKey != null && !apiKey.isBlank(); }
     public boolean webhookConfigured() { return webhookSecret != null && !webhookSecret.isBlank(); }
+    public boolean liveMode() { return apiKey != null && (apiKey.startsWith("rk_live_") || apiKey.startsWith("sk_live_")); }
     public String getApiKey() { return apiKey; }
     public void setApiKey(String value) { apiKey = clean(value); }
     public String getWebhookSecret() { return webhookSecret; }
