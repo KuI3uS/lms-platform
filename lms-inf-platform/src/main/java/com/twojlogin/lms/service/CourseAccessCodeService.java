@@ -7,6 +7,8 @@ import com.twojlogin.lms.entity.*;
 import com.twojlogin.lms.repository.CourseAccessCodeRepository;
 import com.twojlogin.lms.repository.CourseEnrollmentRepository;
 import com.twojlogin.lms.repository.CourseRepository;
+import com.twojlogin.lms.repository.CourseAccessCodeUseRepository;
+import com.twojlogin.lms.repository.UserRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
@@ -30,6 +32,8 @@ public class CourseAccessCodeService {
 
     private final CourseAccessCodeRepository codeRepository;
     private final CourseRepository courseRepository;
+    private final CourseAccessCodeUseRepository useRepository;
+    private final UserRepository userRepository;
     private final CourseEnrollmentRepository enrollmentRepository;
     private final CourseAccessService accessService;
     private final NotificationService notificationService;
@@ -39,13 +43,17 @@ public class CourseAccessCodeService {
             CourseRepository courseRepository,
             CourseEnrollmentRepository enrollmentRepository,
             CourseAccessService accessService,
-            NotificationService notificationService
+            NotificationService notificationService,
+            CourseAccessCodeUseRepository useRepository,
+            UserRepository userRepository
     ) {
         this.codeRepository = codeRepository;
         this.courseRepository = courseRepository;
         this.enrollmentRepository = enrollmentRepository;
         this.accessService = accessService;
         this.notificationService = notificationService;
+        this.useRepository = useRepository;
+        this.userRepository = userRepository;
     }
 
     @Transactional
@@ -55,6 +63,11 @@ public class CourseAccessCodeService {
         }
         Course course = courseRepository.findById(request.courseId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Kurs nie istnieje"));
+        int maxUses = request.maxUses() == null ? 1 : request.maxUses();
+        int validityDays = request.validityDays() == null ? 14 : request.validityDays();
+        if (maxUses < 0 || maxUses > 1_000_000 || validityDays < 1 || validityDays > 365) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Nieprawidłowy limit użyć lub termin ważności kodu");
+        }
         String code = uniqueCode();
         LocalDateTime now = now();
         CourseAccessCode entity = new CourseAccessCode();
@@ -63,7 +76,9 @@ public class CourseAccessCodeService {
         entity.setCourse(course);
         entity.setAccessType(request.accessType());
         entity.setCreatedAt(now);
-        entity.setExpiresAt(now.plusDays(14));
+        entity.setExpiresAt(now.plusDays(validityDays));
+        entity.setMaxUses(maxUses);
+        entity.setUsageCount(0);
         return AccessCodeDto.from(codeRepository.save(entity), code, now);
     }
 
@@ -77,9 +92,9 @@ public class CourseAccessCodeService {
 
     @Transactional
     public AccessCodeDto revoke(Long id) {
-        CourseAccessCode code = codeRepository.findById(id)
+        CourseAccessCode code = codeRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Kod nie istnieje"));
-        if (code.getRedeemedAt() != null) {
+        if (code.isExhausted()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Wykorzystanego kodu nie można unieważnić");
         }
         if (code.getRevokedAt() == null) code.setRevokedAt(now());
@@ -102,18 +117,29 @@ public class CourseAccessCodeService {
         if (code.getRevokedAt() != null) {
             throw new ResponseStatusException(HttpStatus.GONE, "Ten kod został unieważniony");
         }
-        if (code.getRedeemedAt() != null) {
+        if (code.isExhausted() || (code.isShared() && useRepository.existsByCodeIdAndUserId(code.getId(), user.getId()))) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Ten kod został już wykorzystany");
         }
         if (!code.getExpiresAt().isAfter(now)) {
-            throw new ResponseStatusException(HttpStatus.GONE, "Ten kod wygasł po 14 dniach");
+            throw new ResponseStatusException(HttpStatus.GONE, "Termin ważności tego kodu upłynął");
         }
 
+        // Serialize access updates with purchases and other promotions for this account.
+        userRepository.findByIdForUpdate(user.getId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+        if (code.isShared() && !code.getCourse().isPublished()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Kurs nie istnieje");
+        }
         CourseEnrollment enrollment = enrollmentRepository
                 .findByUserIdAndCourseId(user.getId(), code.getCourse().getId())
                 .orElseGet(CourseEnrollment::new);
         if (enrollment.isActive() && enrollment.getAccessExpiresAt() == null && enrollment.getId() != null) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Masz już bezterminowy dostęp do tego kursu");
+        }
+        if (code.isShared() && code.getAccessType() == AccessCodeType.THIRTY_DAYS
+                && enrollment.isActive() && enrollment.getAccessExpiresAt() != null
+                && enrollment.getAccessExpiresAt().isAfter(now)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Masz już aktywny dostęp do tego kursu");
         }
         enrollment.setUser(user);
         enrollment.setCourse(code.getCourse());
@@ -129,8 +155,13 @@ public class CourseAccessCodeService {
                     : now.plusDays(30));
         }
         enrollment = enrollmentRepository.save(enrollment);
-        code.setRedeemedAt(now);
-        code.setRedeemedBy(user);
+        code.setUsageCount(code.getUsageCount() + 1);
+        if (code.isShared()) {
+            useRepository.save(new CourseAccessCodeUse(code, user, now));
+        } else {
+            code.setRedeemedAt(now);
+            code.setRedeemedBy(user);
+        }
         codeRepository.save(code);
 
         String title = courseTitle(code.getCourse());

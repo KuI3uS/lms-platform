@@ -8,6 +8,7 @@ public final class CoursePaymentRouting {
 
     public static boolean usesStripe(CourseOrder order) {
         if (order.getStripeCheckoutSessionId() != null) return true;
+        if (order.getStripePayment() != null) return order.getStripePayment();
         Course course = order.getCourse();
         if (course.getBillingMode() == CourseBillingMode.MONTHLY_OPTIONS) return true;
         String title = (course.getTitle() == null ? "" : course.getTitle()) + " " + (course.getName() == null ? "" : course.getName());

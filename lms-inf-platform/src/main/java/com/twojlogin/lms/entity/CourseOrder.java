@@ -65,6 +65,9 @@ public class CourseOrder {
     @Column(length = 255)
     private String stripeSubscriptionId;
 
+    // Existing orders retain their original routing. New paid orders use Stripe.
+    private Boolean stripePayment;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "confirmed_by_id")
     private User confirmedBy;
@@ -176,6 +179,9 @@ public class CourseOrder {
     public void setAccessUntil(LocalDateTime accessUntil) {
         this.accessUntil = accessUntil;
     }
+
+    public Boolean getStripePayment() { return stripePayment; }
+    public void setStripePayment(Boolean stripePayment) { this.stripePayment = stripePayment; }
 
     public String getStripeCheckoutSessionId() { return stripeCheckoutSessionId; }
     public void setStripeCheckoutSessionId(String value) { this.stripeCheckoutSessionId = value; }

@@ -115,6 +115,56 @@ class StripePaymentFlowTest {
         assertEquals(SID, order.getStripeCheckoutSessionId());
     }
 
+    @Test void lifetimeCheckoutCreatesSinglePaymentWithCorrectDescription() {
+        course.setBillingMode(CourseBillingMode.ONE_TIME);
+        order.setStripePayment(true);
+        order.setPurchaseType(CoursePurchaseType.ONE_TIME);
+        order.setStripeCheckoutSessionId(null);
+        order.setAmount(new BigDecimal("499.00"));
+        when(api.create(any(), anyString())).thenReturn(openSession(SID));
+        checkout.create(42L, auth);
+        var params = ArgumentCaptor.forClass(SessionCreateParams.class);
+        verify(api).create(params.capture(), anyString());
+        var price = params.getValue().getLineItems().get(0).getPriceData();
+        assertEquals(SessionCreateParams.Mode.PAYMENT, params.getValue().getMode());
+        assertEquals(49900L, price.getUnitAmount());
+        assertNull(price.getRecurring());
+        assertEquals("Dostęp bezterminowy", price.getProductData().getDescription());
+        Session session = paidSession(49900, "pln", REF);
+        session.setMode("payment");
+        when(api.retrieve(SID)).thenReturn(session);
+        assertEquals(CourseOrderStatus.PAID, checkout.sync(42L, auth).status());
+        assertTrue(enrollment.get().isActive());
+        assertNull(enrollment.get().getAccessExpiresAt());
+    }
+
+    @Test void thirtyDayCheckoutCreatesSinglePaymentAndExpiresWithoutRenewal() {
+        course.setBillingMode(CourseBillingMode.MONTHLY_OPTIONS);
+        order.setStripePayment(true);
+        order.setPurchaseType(CoursePurchaseType.THIRTY_DAYS);
+        order.setStripeCheckoutSessionId(null);
+        order.setAmount(new BigDecimal("79.00"));
+        when(api.create(any(), anyString())).thenReturn(openSession(SID));
+        checkout.create(42L, auth);
+        var params = ArgumentCaptor.forClass(SessionCreateParams.class);
+        verify(api).create(params.capture(), anyString());
+        var price = params.getValue().getLineItems().get(0).getPriceData();
+        assertEquals(SessionCreateParams.Mode.PAYMENT, params.getValue().getMode());
+        assertEquals(7900L, price.getUnitAmount());
+        assertNull(price.getRecurring());
+        assertNull(params.getValue().getSubscriptionData());
+        Session session = paidSession(7900, "pln", REF);
+        session.setMode("payment");
+        when(api.retrieve(SID)).thenReturn(session);
+        var before = LocalDateTime.now(ZoneId.of("Europe/Warsaw")).plusDays(30).minusSeconds(1);
+        assertEquals(CourseOrderStatus.PAID, checkout.sync(42L, auth).status());
+        var end = enrollment.get().getAccessExpiresAt();
+        assertTrue(end.isAfter(before));
+        assertNull(order.getStripeSubscriptionId());
+        checkout.sync(42L, auth);
+        assertEquals(end, enrollment.get().getAccessExpiresAt());
+    }
+
     @Test void reopeningOpenCheckoutDoesNotCreateAnotherSubscription() {
         when(api.retrieve(SID)).thenReturn(openSession(SID));
         String first = checkout.create(42L, auth);

@@ -139,6 +139,7 @@ public class CourseOrderService {
                     purchaseType
             );
             pending.setDiscountPercent(effectiveDiscountPercent);
+            pending.setStripePayment(true);
             pending = orderRepository.save(pending);
         }
 
@@ -179,6 +180,9 @@ public class CourseOrderService {
             );
         }
 
+        if (order.getStatus() != CourseOrderStatus.PAID && CoursePaymentRouting.usesStripe(order)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Zamówienie wymaga potwierdzenia przez Stripe");
+        }
         if (order.getStatus() != CourseOrderStatus.PAID) {
             order.setStatus(CourseOrderStatus.PAID);
             order.setPaidAt(now());
@@ -306,6 +310,7 @@ public class CourseOrderService {
         order.setDiscountAmount(discount);
         order.setDiscountPercent(0);
         order.setAmount(original.subtract(discount));
+        order.setStripePayment(false);
         order.setCurrency("PLN");
         order.setStatus(CourseOrderStatus.PENDING);
         order.setPurchaseType(purchaseType);
@@ -319,10 +324,12 @@ public class CourseOrderService {
             EnrollmentSource source,
             CoursePurchaseType purchaseType
     ) {
+        userRepository.findByIdForUpdate(user.getId());
         CourseEnrollment enrollment = enrollmentRepository
                 .findByUserIdAndCourseId(user.getId(), course.getId())
                 .orElseGet(CourseEnrollment::new);
         LocalDateTime now = now();
+        if (enrollment.isActive() && enrollment.getAccessExpiresAt() == null) return enrollment;
         enrollment.setUser(user);
         enrollment.setCourse(course);
         enrollment.setSource(source);
@@ -422,6 +429,7 @@ public class CourseOrderService {
     }
 
     private CourseEnrollment activateStripeSubscription(CourseOrder order, LocalDateTime periodEnd) {
+        userRepository.findByIdForUpdate(order.getUser().getId());
         CourseEnrollment enrollment = enrollmentRepository.findByUserIdAndCourseId(order.getUser().getId(), order.getCourse().getId())
                 .orElseGet(CourseEnrollment::new);
         // Preserve lifetime access and never shorten a later paid period. Using

@@ -17,11 +17,13 @@ public record AccessCodeDto(
         LocalDateTime redeemedAt,
         LocalDateTime revokedAt,
         String redeemedByEmail,
+        int maxUses,
+        int usageCount,
         String status
 ) {
     public static AccessCodeDto from(CourseAccessCode value, String fullCode, LocalDateTime now) {
         String status = value.getRevokedAt() != null ? "REVOKED"
-                : value.getRedeemedAt() != null ? "REDEEMED"
+                : value.isExhausted() ? "REDEEMED"
                 : !value.getExpiresAt().isAfter(now) ? "EXPIRED"
                 : "ACTIVE";
         String title = value.getCourse().getTitle() == null
@@ -31,7 +33,8 @@ public record AccessCodeDto(
                 value.getId(), fullCode, value.getCodePreview(), value.getCourse().getId(), title,
                 value.getAccessType(), value.getCreatedAt(), value.getExpiresAt(),
                 value.getRedeemedAt(), value.getRevokedAt(),
-                value.getRedeemedBy() == null ? null : value.getRedeemedBy().getEmail(), status
+                value.getRedeemedBy() == null ? null : value.getRedeemedBy().getEmail(),
+                value.getMaxUses(), value.getUsageCount(), status
         );
     }
 }

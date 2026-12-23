@@ -14,5 +14,9 @@ public interface CourseAccessCodeRepository extends JpaRepository<CourseAccessCo
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<CourseAccessCode> findByCodeHash(String codeHash);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.Query("select c from CourseAccessCode c where c.id = :id")
+    Optional<CourseAccessCode> findByIdForUpdate(@org.springframework.data.repository.query.Param("id") Long id);
+
     List<CourseAccessCode> findAllByOrderByCreatedAtDesc();
 }

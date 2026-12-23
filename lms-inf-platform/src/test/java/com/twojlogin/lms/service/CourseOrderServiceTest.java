@@ -75,7 +75,7 @@ class CourseOrderServiceTest {
     }
 
     @Test
-    void createsMonthlyOrderUsingSubscriptionPriceAndLink() {
+    void createsMonthlyOrderUsingSubscriptionPriceAndStripe() {
         when(orderRepository
                 .findFirstByUserIdAndCourseIdAndStatusAndPurchaseTypeOrderByCreatedAtDesc(
                         7L, 5L, CourseOrderStatus.PENDING, CoursePurchaseType.SUBSCRIPTION
@@ -91,7 +91,8 @@ class CourseOrderServiceTest {
 
         assertEquals(CoursePurchaseType.SUBSCRIPTION, result.purchaseType());
         assertEquals(new BigDecimal("129.00"), result.amount());
-        assertEquals("https://payments.example/monthly", result.paymentUrl());
+        assertEquals("STRIPE", result.paymentProvider());
+        org.junit.jupiter.api.Assertions.assertNull(result.paymentUrl());
     }
 
     @Test
@@ -117,7 +118,8 @@ class CourseOrderServiceTest {
         assertEquals(0, result.discountPercent());
         assertEquals(BigDecimal.ZERO.setScale(2), result.discountAmount());
         assertEquals(new BigDecimal("129.00"), result.amount());
-        assertEquals("https://payments.example/monthly", result.paymentUrl());
+        assertEquals("STRIPE", result.paymentProvider());
+        org.junit.jupiter.api.Assertions.assertNull(result.paymentUrl());
         verify(gamificationService).reserveVoucher(student, new BigDecimal("129.00"), 0);
     }
 
@@ -137,6 +139,31 @@ class CourseOrderServiceTest {
 
         assertEquals(CoursePurchaseType.THIRTY_DAYS, result.purchaseType());
         assertEquals(new BigDecimal("79.00"), result.amount());
+    }
+
+    @Test
+    void oneTimeAndFlexibleOrdersUseTheCorrectConfiguredPrices() {
+        course.setPrice(new BigDecimal("499.00"));
+        for (var mode : new CourseBillingMode[]{CourseBillingMode.ONE_TIME, CourseBillingMode.FLEXIBLE}) {
+            course.setBillingMode(mode);
+            var result = service.create(5L, 0, CoursePurchaseType.ONE_TIME, authentication);
+            assertEquals(new BigDecimal("499.00"), result.amount());
+            assertEquals("STRIPE", result.paymentProvider());
+        }
+        var monthly = service.create(5L, 0, CoursePurchaseType.SUBSCRIPTION, authentication);
+        assertEquals(new BigDecimal("129.00"), monthly.amount());
+        assertEquals("STRIPE", monthly.paymentProvider());
+    }
+
+    @Test
+    void freeCourseGrantsAccessWithoutStripe() {
+        course.setBillingMode(CourseBillingMode.FREE);
+        when(accessService.isFree(course)).thenReturn(true);
+        var result = service.create(5L, 0, CoursePurchaseType.ONE_TIME, authentication);
+        assertEquals(CourseOrderStatus.PAID, result.status());
+        assertEquals(0, result.amount().signum());
+        assertEquals("EXTERNAL", result.paymentProvider());
+        verify(enrollmentRepository).save(argThat(e -> e.isActive() && e.getAccessExpiresAt() == null));
     }
 
     @Test

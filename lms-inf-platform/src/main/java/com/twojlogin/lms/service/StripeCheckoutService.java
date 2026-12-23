@@ -5,6 +5,7 @@ import com.stripe.param.checkout.SessionCreateParams;
 import com.twojlogin.lms.config.StripeProperties;
 import com.twojlogin.lms.entity.CourseOrder;
 import com.twojlogin.lms.entity.CourseOrderStatus;
+import com.twojlogin.lms.entity.CoursePaymentRouting;
 import com.twojlogin.lms.entity.CoursePurchaseType;
 import com.twojlogin.lms.entity.User;
 import com.twojlogin.lms.dto.CourseOrderDto;
@@ -55,6 +56,9 @@ public class StripeCheckoutService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Zamówienie nie oczekuje na płatność");
         }
 
+        if (!CoursePaymentRouting.usesStripe(order)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "To zamówienie korzysta z wcześniejszej metody płatności");
+        }
         String baseUrl = properties.getFrontendUrl().replaceAll("/+$", "");
         String previousSession = order.getStripeCheckoutSessionId();
         if (previousSession != null) {
@@ -78,7 +82,11 @@ public class StripeCheckoutService {
                 .setUnitAmount(order.getAmount().movePointRight(2).setScale(0, RoundingMode.HALF_UP).longValueExact())
                 .setProductData(SessionCreateParams.LineItem.PriceData.ProductData.builder()
                         .setName(courseTitle(order))
-                        .setDescription(recurring ? "Abonament odnawiany co miesiąc" : "Dostęp przez 30 dni bez odnowienia")
+                        .setDescription(switch (order.getPurchaseType()) {
+                            case SUBSCRIPTION -> "Abonament odnawiany co miesiąc";
+                            case THIRTY_DAYS -> "Dostęp przez 30 dni bez odnowienia";
+                            case ONE_TIME -> "Dostęp bezterminowy";
+                        })
                         .build());
         if (recurring) {
             price.setRecurring(SessionCreateParams.LineItem.PriceData.Recurring.builder()

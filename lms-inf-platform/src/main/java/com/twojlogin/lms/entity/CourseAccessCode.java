@@ -37,6 +37,10 @@ public class CourseAccessCode {
     @Column(nullable = false)
     private LocalDateTime expiresAt;
 
+    // Null represents a legacy single-use code; zero means unlimited accounts.
+    private Integer maxUses;
+    private Integer usageCount;
+
     private LocalDateTime redeemedAt;
     private LocalDateTime revokedAt;
 
@@ -44,6 +48,13 @@ public class CourseAccessCode {
     @JoinColumn(name = "redeemed_by_id")
     @OnDelete(action = OnDeleteAction.SET_NULL)
     private User redeemedBy;
+
+    public int getMaxUses() { return maxUses == null ? 1 : maxUses; }
+    public void setMaxUses(Integer maxUses) { this.maxUses = maxUses; }
+    public int getUsageCount() { return usageCount == null ? (redeemedAt == null ? 0 : 1) : usageCount; }
+    public void setUsageCount(Integer usageCount) { this.usageCount = usageCount; }
+    public boolean isShared() { return getMaxUses() != 1; }
+    public boolean isExhausted() { return getMaxUses() > 0 && getUsageCount() >= getMaxUses(); }
 
     public Long getId() { return id; }
     public String getCodeHash() { return codeHash; }
