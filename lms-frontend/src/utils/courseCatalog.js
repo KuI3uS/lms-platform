@@ -37,7 +37,9 @@ export function courseBillingLabel(course) {
 
 function normalizeCourseName(value) {
     return String(value ?? "").normalize("NFKD").replace(/\p{M}/gu, "")
-        .replace(/[łŁ]/g, "l").toLocaleLowerCase("pl").replace(/\s+/g, " ").trim();
+        .replace(/[łŁ]/g, "l").toLocaleLowerCase("pl")
+        .replace(/\binf[\s._-]*0?([234])\b/g, "inf0$1")
+        .replace(/\s+/g, " ").trim();
 }
 
 export function filterCoursesByName(courses, query) {

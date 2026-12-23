@@ -35,7 +35,7 @@ test("new hub pages preserve course access, prices, locale separation and reward
     assert.match(catalog, /course\.canAccess \|\| isAdmin \? `\/modules/);
     assert.match(catalog, /confirm\(/);
     assert.match(catalog, /courseMatchesLanguage\(course, catalogLanguage\)/);
-    assert.match(catalog, /currency: "PLN"/);
+    assert.match(source("components/CourseCatalogGroups.jsx"), /currency: "PLN"/);
     const results = source("pages/ResultsPage.jsx");
     assert.match(results, /apiFetch\("\/my-results"\)/);
     assert.match(results, /percentage\(result\) >= 50/);
@@ -52,7 +52,7 @@ test("all new interface labels have both translations, while authored course tit
             assert.notEqual(translateUi(label, locale), label);
         }
     }
-    for (const file of ["components/WorkspaceSidebar.jsx", "components/Navbar.jsx", "pages/DashboardPage.jsx", "pages/CoursesPage.jsx", "pages/ResultsPage.jsx", "pages/ExamsPage.jsx", "pages/LearningCenterPage.jsx", "pages/RedeemAccessCodePage.jsx", "pages/LanguageReviewPage.jsx", "pages/AdminPage.jsx"]) {
+    for (const file of ["components/WorkspaceSidebar.jsx", "components/Navbar.jsx", "components/CourseCatalogGroups.jsx", "pages/DashboardPage.jsx", "pages/CoursesPage.jsx", "pages/ResultsPage.jsx", "pages/ExamsPage.jsx", "pages/LearningCenterPage.jsx", "pages/RedeemAccessCodePage.jsx", "pages/LanguageReviewPage.jsx", "pages/AdminPage.jsx"]) {
         for (const match of source(file).matchAll(/\bt\("([^"\n]+)"/g)) {
             assert.ok(UI_MESSAGES[match[1]], file + ": " + match[1]);
         }
