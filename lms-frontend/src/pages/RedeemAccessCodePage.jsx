@@ -45,7 +45,7 @@ export default function RedeemAccessCodePage() {
                     <button type="button" onClick={() => navigate(`/modules/${result.courseId}`)} className="product-button product-button-primary mt-5">{t("Przejdź do kursu")}</button>
                 </div> : <form onSubmit={redeem} className="mt-7 space-y-4">
                     <label htmlFor="course-access-code" className="block text-sm font-medium">{t("Kod dostępu")}</label>
-                    <input id="course-access-code" value={code} onChange={event => setCode(event.target.value.toUpperCase())} placeholder={t("XXXX-XXXX-XXXX")} maxLength={14} autoComplete="off" spellCheck={false} className="w-full rounded-lg border border-slate-300 bg-white px-4 py-3 text-center font-mono text-xl tracking-wider text-slate-900 placeholder:text-slate-400" />
+                    <input id="course-access-code" value={code} onChange={event => setCode(event.target.value.toUpperCase())} placeholder={t("XXXX-XXXX-XXXX")} maxLength={24} autoComplete="off" spellCheck={false} className="w-full rounded-lg border border-slate-300 bg-white px-4 py-3 text-center font-mono text-xl tracking-wider text-slate-900 placeholder:text-slate-400" />
                     <button disabled={busy || !code.trim()} className="product-button product-button-primary w-full">{busy ? t("Sprawdzanie…") : t("Odblokuj kurs")}</button>
                 </form>}
             </section>

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
+import { TrialStatus } from "./components/TrialWidgets";
 import Navbar from "./components/Navbar";
 import WorkspaceSidebar from "./components/WorkspaceSidebar";
 import "./styles/workspace-product.css";
@@ -98,6 +99,8 @@ export default function Layout() {
                     setMobileMenuOpen(true);
                 }} />
                 <main id="workspace-content" tabIndex={-1} style={{ backgroundColor: WORKSPACE_BACKGROUNDS[workspaceTheme] }} className={`workspace-main flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 ${lightWorkspace ? "workspace-main--light text-slate-900" : "workspace-main--dark text-white"}`}>
+                    {role !== "ADMIN" && ["/dashboard","/courses","/modules/"].some(p => location.pathname.startsWith(p)) &&
+                        <TrialStatus key={location.pathname} />}
                     <Outlet />
                 </main>
             </div>

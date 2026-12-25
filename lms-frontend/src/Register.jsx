@@ -7,7 +7,9 @@ import { purchaseCourseId, rememberCoursePurchase } from "./utils/coursePurchase
 export default function Register() {
     const { t } = useLocale();
     const purchaseId = purchaseCourseId(window.location.search);
-    const loginUrl = purchaseId ? `/login?course=${purchaseId}` : "/login";
+    const promo = new URLSearchParams(window.location.search).get("promo")?.toUpperCase();
+    const trial = /^[A-Z0-9]{5,20}$/.test(promo || "") ? promo : undefined;
+    const loginUrl = trial ? "/login?promo="+trial : purchaseId ? `/login?course=${purchaseId}` : "/login";
     const [form, setForm] = useState({
         email: "",
         password: "",
@@ -41,6 +43,7 @@ export default function Register() {
                 method: "POST",
                 body: JSON.stringify({
                     ...form,
+                    promo: trial,
                     email: form.email.trim().toLowerCase()
                 })
             });
@@ -72,12 +75,13 @@ export default function Register() {
     }
 
     return (
-        <div className="flex items-center justify-center h-screen bg-gray-900 text-white">
+        <div className="flex items-center justify-center min-h-screen py-20 bg-gray-900 text-white">
             <form
                 onSubmit={submit}
                 className="bg-gray-800 p-8 rounded-xl space-y-4 w-[min(24rem,calc(100vw-2rem))]"
             >
                 <h2 className="text-2xl font-bold">{t("Rejestracja")}</h2>
+                {trial && <p className="text-sm leading-6 text-teal-200">Kod <strong>{trial}</strong> • Po potwierdzeniu e-maila i pierwszym logowaniu aktywujemy 30 dni bez opłat, jeśli są jeszcze miejsca. Bez karty i automatycznego odnowienia. <Link className="underline" to="/30-dni-gratis">Zmień wybór</Link></p>}
                 {purchaseId && <p className="text-sm leading-6 text-gray-300">{t("Założenie konta jest bezpłatne. Po aktywacji i zalogowaniu przejdziesz do wybranego kursu, gdzie sprawdzisz dostęp i cenę przed płatnością.")}</p>}
 
                 {error && (

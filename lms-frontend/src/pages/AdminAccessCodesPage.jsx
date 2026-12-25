@@ -1,3 +1,4 @@
+import TrialReport from "../components/TrialReport";
 import { useLocale } from "../context/LocaleContext.jsx";
 import { useEffect, useState } from "react";
 import { BsClipboardCheck, BsKey, BsTrash } from "react-icons/bs";
@@ -19,6 +20,7 @@ export default function AdminAccessCodesPage() {
     const [mode, setMode] = useState("SHARED");
     const [maxUses, setMaxUses] = useState("100");
     const [validityDays, setValidityDays] = useState("30");
+    const [publicName,setPublicName] = useState("");
     const [generatedCode, setGeneratedCode] = useState("");
     const [copied, setCopied] = useState(false);
     const [loading, setLoading] = useState(true);
@@ -50,10 +52,12 @@ export default function AdminAccessCodesPage() {
                     courseId: Number(courseId),
                     accessType,
                     maxUses: mode === "SINGLE" ? 1 : mode === "UNLIMITED" ? 0 : Number(maxUses),
-                    validityDays: Number(validityDays)
+                    validityDays: Number(validityDays),
+                    publicName: mode!=="SINGLE" && accessType==="THIRTY_DAYS" ? publicName.trim() || undefined : undefined
                 })
             });
             setGeneratedCode(created.code);
+            setPublicName("");
             setCopied(false);
             setCodes((current) => [created, ...current]);
         } catch (e) {
@@ -107,6 +111,12 @@ export default function AdminAccessCodesPage() {
 
             <section className="grid gap-6 rounded-3xl border border-white/10 bg-white/[0.04] p-6 lg:grid-cols-[1fr_360px]">
                 <form onSubmit={createCode} className="space-y-5">
+                    {mode!=="SINGLE" && accessType==="THIRTY_DAYS" && <label className="block text-sm">
+                        <b>Publiczny kod INF (opcjonalnie)</b>
+                        <input value={publicName} maxLength={20} pattern="[A-Z0-9]{5,20}" onChange={e=>setPublicName(e.target.value.toUpperCase())}
+                            placeholder="Np. MATURA30" className="my-2 w-full rounded-xl border border-white/10 bg-slate-950 px-4 py-3"/>
+                        <span className="text-slate-300">5–20 liter A–Z lub cyfr. Wpisanie nazwy publikuje ofertę na /30-dni-gratis. Puste pole generuje zwykły kod. Najnowsza aktywna oferta pojawi się na karcie kursu.</span>
+                    </label>}
                     <label className="block space-y-2">
                         <span className="text-sm font-black text-slate-300">{t("Kurs")}</span>
                         <select value={courseId} onChange={(e) => setCourseId(e.target.value)} required className="w-full rounded-2xl border border-white/10 bg-slate-950 px-4 py-3">
@@ -159,6 +169,7 @@ export default function AdminAccessCodesPage() {
             </section>
 
             <section className="space-y-3">
+                <TrialReport codes={codes} />
                 <div className="flex items-center justify-between gap-3"><h2 className="text-2xl font-black">{t("Historia kodów")}</h2><button type="button" onClick={refresh} className="rounded-xl border border-white/10 px-4 py-2 text-sm font-bold">{t("Odśwież")}</button></div>
                 {codes.length === 0 ? <div className="rounded-2xl border border-dashed border-white/10 p-8 text-center text-slate-500">{t("Nie wygenerowano jeszcze żadnego kodu.")}</div> : codes.map((code) => (
                     <article key={code.id} className="flex flex-col gap-4 rounded-2xl border border-white/10 bg-white/[0.035] p-5 lg:flex-row lg:items-center">

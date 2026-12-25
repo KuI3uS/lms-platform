@@ -9,6 +9,7 @@ import { PYTHON_COURSE_PATH, PYTHON_COURSE_SLUG } from "../utils/pythonCourseOff
 import { formatOfferPrice, getPublicOfferPlans, JAVA_COURSE_PATH } from "../utils/javaCourseOffer";
 import { HOME_FAQ, PRACTICE_EXAMPLES, checkPracticeAnswer, getPracticeExample, getHomeLearningPaths } from "../utils/homeContent";
 import "../styles/landing.css";
+import { TrialBanner } from "./TrialWidgets";
 
 function Brand({ footer = false }) {
     const { t } = useLocale();
@@ -122,6 +123,7 @@ export default function LandingPage() {
             </div>
         </header>
         <main id="eh-main">
+            {language === "pl" && <TrialBanner />}
             <section className="eh-hero eh-container" aria-labelledby="eh-hero-title">
                 <div className="eh-hero-copy"><p className="eh-kicker">{t("Programowanie od podstaw")}</p>
                     <h1 id="eh-hero-title">{t("Zrozum kod.")}<br /><em>{t("Napisz własny.")}</em></h1>

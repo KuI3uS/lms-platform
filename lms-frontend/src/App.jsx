@@ -7,6 +7,7 @@ import ProtectedRoute from "./components/ProtectedRoute";
 import LocaleControls from "./components/LocaleControls.jsx";
 import { useLocale } from "./context/LocaleContext.jsx";
 
+const TrialPage = lazy(() => import("./pages/TrialPage"));
 const LandingPage = lazy(() => import("./components/LandingPage"));
 const JavaCourseOfferPage = lazy(() => import("./pages/JavaCourseOfferPage"));
 const PythonCourseOfferPage = lazy(() => import("./pages/PythonCourseOfferPage"));
@@ -69,6 +70,7 @@ export default function App() {
         <Suspense fallback={<PageLoader />}>
             {isAccountPage && <div className="absolute inset-x-4 top-4 z-40 flex flex-wrap items-center justify-between gap-3"><LocaleControls compact/><Link to="/pomoc" className="inline-flex items-center gap-2 rounded-xl border border-slate-600 bg-slate-800 px-3 py-2 text-sm font-semibold text-slate-100 transition hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400"><BsLifePreserver aria-hidden="true" />{t("Pomoc i kontakt")}</Link></div>}
             <Routes>
+                <Route path="/30-dni-gratis" element={<TrialPage />} />
                 <Route path="/" element={<LandingPage />} />
                 <Route path="/kurs/java-backend-developer" element={<JavaCourseOfferPage />} />
                 <Route path="/kurs/python-ai-automatyzacje-dla-biznesu" element={<PythonCourseOfferPage />} />

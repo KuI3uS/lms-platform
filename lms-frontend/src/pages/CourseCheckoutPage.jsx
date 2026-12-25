@@ -82,6 +82,8 @@ export default function CourseCheckoutPage() {
                 ) || null;
                 const initialPurchaseType = pendingOrder?.purchaseType
                     || (courseData.billingMode === "SUBSCRIPTION"
+                        || (new URLSearchParams(window.location.search).get("plan")==="subscription"
+                            && ["FLEXIBLE","MONTHLY_OPTIONS"].includes(courseData.billingMode))
                         ? "SUBSCRIPTION"
                         : courseData.billingMode === "MONTHLY_OPTIONS"
                             ? "THIRTY_DAYS"

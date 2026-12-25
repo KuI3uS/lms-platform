@@ -40,7 +40,15 @@ export default function Login() {
 
             completeLogin(data);
             const storedDestination = sessionStorage.getItem("eduhub:return-after-login");
-            const destination = safeLoginDestination(window.location.search, storedDestination);
+            let destination = safeLoginDestination(window.location.search, storedDestination);
+            const promo = new URLSearchParams(window.location.search).get("promo");
+            if (/^[A-Z0-9]{5,20}$/.test(promo || "")) destination = promo==="OFERTA" ? "/30-dni-gratis" : "/30-dni-gratis?promo="+promo;
+            try {
+                const trial = await apiFetch("/trials/start", { method:"POST", timeoutMs:7000, skipAuthRedirect:true });
+                if (trial?.courseId) destination = "/modules/"+trial.courseId;
+            } catch (error) {
+                if ([409,410].includes(error.status) && promo) destination = "/30-dni-gratis?ended=1";
+            }
 
             sessionStorage.removeItem("eduhub:return-after-login");
             clearCoursePurchase();
