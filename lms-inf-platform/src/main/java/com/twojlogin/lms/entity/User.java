@@ -9,6 +9,11 @@ import java.time.LocalDateTime;
 @Entity
 @Table(name = "users") // unikamy słowa "user" (reserved)
 public class User {
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private Long signupTrialId;
+    public Long getSignupTrialId() { return signupTrialId; }
+    public void setSignupTrialId(Long id) { signupTrialId = id; }
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;

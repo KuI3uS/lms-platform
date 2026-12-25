@@ -69,8 +69,21 @@ public class CourseAccessCodeService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Nieprawidłowy limit użyć lub termin ważności kodu");
         }
         String code = uniqueCode();
+        String name = request.publicName() == null ? "" : request.publicName().trim().toUpperCase(java.util.Locale.ROOT);
+        if (!name.isEmpty()) {
+            if (!name.matches("[A-Z0-9]{5,20}") || TrialCampaigns.ORIGINAL.containsValue(name)
+                    || maxUses == 1 || request.accessType() != AccessCodeType.THIRTY_DAYS
+                    || !TrialCampaigns.eligible(course)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Wybierz opublikowany kurs INF z abonamentem i podaj unikalną nazwę kampanii (5–20 liter lub cyfr).");
+            }
+            if (codeRepository.existsByCodeHash(hash(name))) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Ta nazwa jest już zajęta");
+            }
+            code = name;
+        }
         LocalDateTime now = now();
         CourseAccessCode entity = new CourseAccessCode();
+        if (!name.isEmpty()) entity.setPublicName(name);
         entity.setCodeHash(hash(normalize(code)));
         entity.setCodePreview(code.substring(0, 4) + "-…-" + code.substring(code.length() - 4));
         entity.setCourse(course);
@@ -108,10 +121,17 @@ public class CourseAccessCodeService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Administrator ma już dostęp do wszystkich kursów");
         }
         String normalized = normalize(rawCode);
-        if (normalized.length() != 12) {
+        if (TrialCampaigns.ORIGINAL.containsValue(normalized)) {
+            return redeemHash(TrialCampaigns.originalHash(normalized), user);
+        }
+        if (normalized.length() < 5 || normalized.length() > 20) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Nieprawidłowy kod dostępu");
         }
-        CourseAccessCode code = codeRepository.findByCodeHash(hash(normalized))
+        return redeemHash(hash(normalized), user);
+    }
+
+    AccessCodeRedemptionDto redeemHash(String digest, User user) {
+        CourseAccessCode code = codeRepository.findByCodeHash(digest)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Kod jest nieprawidłowy"));
         LocalDateTime now = now();
         if (code.getRevokedAt() != null) {
@@ -129,6 +149,12 @@ public class CourseAccessCodeService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
         if (code.isShared() && !code.getCourse().isPublished()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Kurs nie istnieje");
+        }
+        if (TrialCampaigns.name(code) != null) {
+            if (!TrialCampaigns.eligible(code.getCourse()) || accessService.isAdmin(user))
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Promocja niedostępna");
+            if (useRepository.existsByCodeCourseIdAndCodeAccessTypeAndUserId(code.getCourse().getId(), AccessCodeType.THIRTY_DAYS, user.getId()))
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Okres próbny tego kursu został już wykorzystany");
         }
         CourseEnrollment enrollment = enrollmentRepository
                 .findByUserIdAndCourseId(user.getId(), code.getCourse().getId())
@@ -191,7 +217,7 @@ public class CourseAccessCodeService {
         return code == null ? "" : code.toUpperCase().replaceAll("[^A-Z0-9]", "");
     }
 
-    private String hash(String value) {
+    static String hash(String value) {
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
                     .digest(value.getBytes(StandardCharsets.UTF_8)));

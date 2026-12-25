@@ -26,6 +26,13 @@ public class CourseAccessCodeUse {
     @Column(nullable = false)
     private LocalDateTime usedAt;
 
+    private Integer reminderDays;
+    public Integer getReminderDays() { return reminderDays; }
+    public void setReminderDays(int days) { reminderDays = days; }
+    public CourseAccessCode getCode() { return code; }
+    public User getUser() { return user; }
+    public LocalDateTime getUsedAt() { return usedAt; }
+
     protected CourseAccessCodeUse() { }
 
     public CourseAccessCodeUse(CourseAccessCode code, User user, LocalDateTime usedAt) {

@@ -40,6 +40,9 @@ public class CourseAccessCode {
     // Null represents a legacy single-use code; zero means unlimited accounts.
     private Integer maxUses;
     private Integer usageCount;
+    private String publicName;
+    public String getPublicName() { return publicName; }
+    public void setPublicName(String name) { publicName = name; }
 
     private LocalDateTime redeemedAt;
     private LocalDateTime revokedAt;

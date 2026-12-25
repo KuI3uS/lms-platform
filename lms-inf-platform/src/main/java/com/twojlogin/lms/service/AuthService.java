@@ -23,6 +23,9 @@ import java.time.LocalDateTime;
 @Service
 public class AuthService {
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private TrialCampaigns trials;
+
     private final SchoolClassRepository schoolClassRepository;
     private final JwtService jwtService;
     private final UserRepository userRepository;
@@ -87,6 +90,9 @@ public class AuthService {
         user.setVerificationToken(token);
         user.setVerificationTokenExpiresAt(LocalDateTime.now().plusHours(24));
 
+        if (request.promo != null && !request.promo.isBlank()) {
+            user.setSignupTrialId(trials.available(request.promo).getId());
+        }
         userRepository.save(user);
 
         emailService.sendVerificationEmail(user.getEmail(), token);
