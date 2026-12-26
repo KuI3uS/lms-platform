@@ -1,4 +1,13 @@
 export default Object.fromEntries([
+    ["Ten moduł ma prywatną pulę sprawdzianu. Aby dodać egzamin treningowy ABCD, wybierz wyżej inny moduł tego kursu.", "This module has a private test pool. Select another module of this course to add a multiple-choice practice exam.", "Este módulo tiene un banco de prueba privado. Selecciona otro módulo del curso para añadir un examen de práctica."],
+    ["Typ zestawu pytań", "Question set type", "Tipo de conjunto de preguntas"],
+    ["Egzamin treningowy ABCD", "Multiple-choice practice exam", "Examen de práctica de opción múltiple"],
+    ["Wielokrotne podejścia i wynik po oddaniu. Po imporcie dostępny w zakładce Egzaminy INF dla opublikowanego kursu.", "Unlimited attempts with a score after submission. After import, available under INF Exams for published courses.", "Intentos ilimitados con puntuación tras entregar. Tras importar, está disponible en Exámenes INF para cursos publicados."],
+    ["Prywatna pula. Udostępnisz sprawdzian osobnym przyciskiem.", "Private pool. Use the separate button to publish the test.", "Banco privado. Usa el botón independiente para publicar la prueba."],
+    ["Nie udało się rozpocząć kolejnego podejścia.", "Could not start another attempt.", "No se pudo iniciar otro intento."],
+    ["Rozpoczynanie…", "Starting…", "Iniciando…"],
+    ["Rozpocznij kolejny trening", "Start another practice exam", "Iniciar otro examen de práctica"],
+
     ["Odświeżanie podejść…", "Refreshing attempts…", "Actualizando intentos…"],
     ["Lista zaktualizowana: {time}", "List updated: {time}", "Lista actualizada: {time}"],
     ["Reset wszystkich podejść w tym sprawdzianie", "Reset all attempts for this test", "Reiniciar todos los intentos de esta prueba"],

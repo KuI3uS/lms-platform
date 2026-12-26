@@ -134,6 +134,9 @@ export default function QuestionTextImport({ moduleId, revision, disabled, onImp
     return <section className="space-y-5 rounded-3xl border border-teal-400/30 bg-slate-950 p-5 text-slate-100 sm:p-7" aria-label={t("Import pytań TXT")}>
         <div><h2 className="flex items-center gap-3 text-2xl font-bold"><BsUpload aria-hidden="true" />{t("Import pytań TXT")}</h2>
             <p className="mt-2 text-sm leading-6 text-slate-300">{t("Wczytaj jeden plik, np. 200 pytań z odpowiedziami A–D. Najpierw sprawdzisz podgląd, potem zapiszesz całą pulę. Import nie nadpisuje istniejących pytań.")}</p></div>
+        {settings?.classroomExam && <p className="rounded-lg border border-slate-600 p-3 text-sm">
+            {t("Ten moduł ma prywatną pulę sprawdzianu. Aby dodać egzamin treningowy ABCD, wybierz wyżej inny moduł tego kursu.")}
+        </p>}
         {settings?.classroomExam && <div className="space-y-3 rounded-xl border border-teal-500/60 bg-teal-950 p-4">
             <p className="font-semibold">{t(!settings.open ? "Sprawdzian zamknięty — ukryty dla uczniów"
                 : settings.coursePublished === false ? "Sprawdzian niewidoczny — kurs jest szkicem"
@@ -164,16 +167,30 @@ export default function QuestionTextImport({ moduleId, revision, disabled, onImp
         {fileName && <p className="break-all text-sm text-slate-300">{fileName}</p>}
         <label className="block text-sm font-semibold">{t("Treść pliku — możesz też wkleić tekst")}<textarea value={text} disabled={busy || !moduleId} onChange={event => { setText(event.target.value); setFileName(""); invalidate(); }} maxLength={1_000_000} spellCheck={false} className="mt-2 min-h-48 w-full rounded-xl border border-slate-600 bg-slate-900 p-4 font-mono text-sm" /></label>
         {!settings?.classroomExam && <>
-        <label className="flex items-start gap-3 text-sm font-semibold"><input type="checkbox" checked={classroomExam} disabled={busy} onChange={event => { setClassroomExam(event.target.checked); invalidate(); }} className="mt-1 accent-teal-500" /><span>{t("Utwórz sprawdzian: jedno podejście, prywatna pula pytań")}</span></label>
+        <fieldset className="grid gap-3 rounded-xl border border-slate-600 p-4 sm:grid-cols-2" disabled={busy || !settings}>
+            <legend className="px-2 text-sm font-semibold">{t("Typ zestawu pytań")}</legend>
+            <label className="flex items-start gap-2">
+                <input type="radio" name="question-import-mode" checked={!classroomExam}
+                    onChange={() => { setClassroomExam(false); invalidate(); }} className="mt-1 accent-teal-500" />
+                <span><strong>{t("Egzamin treningowy ABCD")}</strong><br />
+                    <span className="text-sm text-slate-300">{t("Wielokrotne podejścia i wynik po oddaniu. Po imporcie dostępny w zakładce Egzaminy INF dla opublikowanego kursu.")}</span>
+                </span>
+            </label>
+            <label className="flex items-start gap-2">
+                <input type="radio" name="question-import-mode" checked={classroomExam}
+                    onChange={() => { setClassroomExam(true); invalidate(); }} className="mt-1 accent-teal-500" />
+                <span><strong>{t("Sprawdzian — jedno podejście")}</strong><br />
+                    <span className="text-sm text-slate-300">{t("Prywatna pula. Udostępnisz sprawdzian osobnym przyciskiem.")}</span>
+                </span>
+            </label>
+        </fieldset>
         {classroomExam && <div className="grid gap-4 sm:grid-cols-2">
             <label className="text-sm">{t("Pytania losowane dla ucznia")}<input type="number" min="1" max="200" value={questionCount} disabled={busy} onChange={event => { setQuestionCount(event.target.value); invalidate(); }} className="mt-2 w-full rounded-lg border border-slate-600 bg-slate-900 p-3" /></label>
             <label className="text-sm">{t("Czas sprawdzianu (minuty)")}<input type="number" min="5" max="180" value={durationMinutes} disabled={busy} onChange={event => { setDurationMinutes(event.target.value); invalidate(); }} className="mt-2 w-full rounded-lg border border-slate-600 bg-slate-900 p-3" /></label>
         </div>}
-        <p className="text-sm leading-6 text-slate-300">{t("W trybie sprawdzianu uczeń może poprawiać zaznaczenia do wysłania lub końca czasu. Potem widzi tylko wynik, bez klucza odpowiedzi i bez kolejnej próby. Użyj osobnego modułu na pulę sprawdzianu.")}</p>
-        <p className="text-sm text-slate-300">{t("Nowy sprawdzian pozostaje zamknięty po imporcie. Udostępnisz go osobnym przyciskiem, kiedy klasa będzie gotowa.")}</p>
         </>}
         {classroomExam && <p className="text-sm leading-6 text-amber-200">{t("Zasada opuszczania ekranu: dwa ostrzeżenia, trzecie przerywa podejście i blokuje sprawdziany na 60 minut. Tylko tak przerwane podejście można ponowić po przerwie. To nie jest pełna blokada innych aplikacji.")}</p>}
-        <button type="button" disabled={busy || !moduleId || !text.trim()} onClick={check} className="rounded-lg bg-teal-600 px-5 py-3 font-semibold text-white disabled:opacity-40">{busy ? t("Przetwarzanie…") : t("Sprawdź plik i pokaż podgląd")}</button>
+        <button type="button" disabled={busy || !moduleId || !settings || !text.trim()} onClick={check} className="rounded-lg bg-teal-600 px-5 py-3 font-semibold text-white disabled:opacity-40">{busy ? t("Przetwarzanie…") : t("Sprawdź plik i pokaż podgląd")}</button>
         {error && <p role="alert" className="rounded-lg border border-red-400/40 bg-red-950 p-4 text-red-100">{t(error)}</p>}
         {success && <p role="status" className="rounded-lg border border-teal-500 bg-teal-950 p-4 text-teal-100"><BsCheckCircle className="mr-2 inline" />{success}</p>}
         {preview && <div className="space-y-4 rounded-xl border border-slate-600 p-4">

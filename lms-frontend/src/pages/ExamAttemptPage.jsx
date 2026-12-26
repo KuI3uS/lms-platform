@@ -22,8 +22,12 @@ function formatTime(seconds) {
 }
 
 export default function ExamAttemptPage() {
-    const { t } = useLocale();
     const { attemptId } = useParams();
+    return <ExamAttempt key={attemptId} attemptId={attemptId} />;
+}
+
+function ExamAttempt({ attemptId }) {
+    const { t } = useLocale();
     const navigate = useNavigate();
     const { confirm } = useFeedback();
     const [attempt, setAttempt] = useState(null);
@@ -208,6 +212,27 @@ export default function ExamAttemptPage() {
         );
     }
 
+    const startAnotherPractice = async () => {
+        setSubmitting(true);
+        setError("");
+        try {
+            const nextAttempt = await apiFetch("/exams/start", {
+                method: "POST",
+                body: JSON.stringify({
+                    courseId: attempt.courseId,
+                    examType: "PRACTICE",
+                    questionCount: attempt.totalQuestions,
+                    durationMinutes: attempt.durationMinutes,
+                }),
+            });
+            navigate(`/exams/${nextAttempt.id}`);
+        } catch (failure) {
+            setError(failure.message || t("Nie udało się rozpocząć kolejnego podejścia."));
+        } finally {
+            setSubmitting(false);
+        }
+    };
+
     if (attempt.status !== "IN_PROGRESS") {
         const expired = attempt.status === "EXPIRED";
         return (
@@ -247,6 +272,13 @@ export default function ExamAttemptPage() {
                     className="mt-9 inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-violet-500 to-blue-600 px-6 py-4 font-black"
                 >
                     <BsArrowLeft />{t(" Wróć do egzaminów")}</button>
+                {attempt.examType === "PRACTICE" && <>
+                    <button type="button" onClick={startAnotherPractice} disabled={submitting}
+                        className="ml-3 mt-4 rounded-2xl bg-teal-300 px-6 py-4 font-bold text-slate-950 disabled:opacity-50">
+                        {t(submitting ? "Rozpoczynanie…" : "Rozpocznij kolejny trening")}
+                    </button>
+                    {error && <p role="alert" className="mt-4 text-red-300">{t(error)}</p>}
+                </>}
                 {attempt.examType === "CLASS_TEST" && <ExamMistakeReview key={attempt.id} attemptId={attempt.id} />}
             </div>
         );
